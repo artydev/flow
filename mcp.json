@@ -1,0 +1,12 @@
+// Windows, depuis les sources (app.py a cote de ce fichier). CSAgent --mcp-config mcp.json
+{
+  "mcpServers": {
+    "csflow": {
+      "command": "python.exe",
+      "args": ["app.py", "--mcp"],
+      "cwd": "."
+    }, 
+     "geocontext": { "url": "https://geollm.beta.ign.fr/geocontext/mcp" },
+    "carto":      { "url": "https://geollm.beta.ign.fr/carto/mcp" }
+  }
+}
