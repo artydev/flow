@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FlowPortal</title>
+<link rel="stylesheet" href="/portal.css">
+</head><body><div class="page">
+<header><div><h1>FlowPortal</h1><p>Lancez un workflow en un clic. Chaque carte est un fichier YAML.</p></div>
+<div class="status-chips"><span class="status-chip" id="status-chip-workflow-count"></span><span class="status-chip" id="status-chip-engine-state"></span><span class="status-chip" id="status-chip-agent"><span class="status-dot" style="background:var(--human)"></span>CSAgent…</span><a class="status-chip" href="/chat.html">💬 Chat</a><a class="status-chip" href="/index.html">Interface classique</a><button class="button-secondary" id="theme-toggle-button">Thème</button></div></header>
+<div id="notice-banner"></div>
+<div class="toolbar"><input id="search-input" type="search" placeholder="Rechercher un workflow" aria-label="Rechercher">
+<button class="button-secondary" data-filter="all" aria-pressed="true">Tous</button><button class="button-secondary" data-filter="agent" aria-pressed="false">Avec CSAgent</button><button class="button-secondary" data-filter="human" aria-pressed="false">Validation humaine</button><button class="button-secondary" data-filter="mcp" aria-pressed="false">MCP</button><button class="button-secondary" data-filter="solo" aria-pressed="false">Sans IA</button><button class="button-secondary" id="view-mode-toggle-button" type="button">Vue liste</button><button class="button-primary" id="new-workflow-button" type="button">+ Nouveau workflow</button></div>
+<div class="category-bar" id="category-bar" role="group" aria-label="Catégories" hidden></div>
+<div class="recent-runs" id="recent-runs-bar"></div>
+<div class="workflow-grid" id="workflow-grid"></div>
+</div>
+
+<dialog id="workflow-panel-dialog"><div class="workflow-panel" id="workflow-panel"></div></dialog>
+
+<dialog id="fullscreen-editor-dialog" class="fullscreen"><div class="fullscreen-panel"><div class="fullscreen-header"><div><h2 id="fullscreen-editor-title"></h2><span id="fullscreen-editor-status"></span></div><div class="button-row"><button class="button-secondary" id="fullscreen-editor-revert-button">Annuler les modifications</button><button class="button-primary" id="fullscreen-editor-save-button">Enregistrer</button><button class="button-secondary" id="fullscreen-editor-close-button">Fermer</button></div></div><div class="editor-body"><div class="editor-wrap"><pre class="editor-highlight" id="fullscreen-editor-highlight" aria-hidden="true"></pre><textarea class="yaml-textarea fullscreen" id="fullscreen-editor-textarea" spellcheck="false" wrap="off" aria-label="Éditeur YAML"></textarea></div><aside id="fullscreen-editor-side"><div class="tab-bar side-tabs" role="tablist"><button role="tab" id="fullscreen-tab-issues" aria-selected="true">Problèmes</button><button role="tab" id="fullscreen-tab-assistant" aria-selected="false">Assistant</button></div><div id="fullscreen-issue-list"></div>
+<div id="assistant-pane" hidden><div id="assistant-messages" aria-live="polite"></div><div id="assistant-proposal"></div><div id="assistant-approval-gate"></div>
+<div><textarea id="assistant-textarea" rows="3" placeholder="Décrivez ce que le workflow doit faire, ou ce qu'il faut modifier…" aria-label="Demande à CSAgent"></textarea>
+<div class="voice-controls" style="margin:6px 0"><button class="button-primary is-ghost" id="assistant-mic-button" type="button" aria-pressed="false">🎙 Dicter</button><span class="voice-status" id="assistant-voice-status" role="status" aria-live="polite"></span><span class="voice-error" id="assistant-voice-error" role="alert" hidden></span></div>
+<div class="button-row"><button class="button-primary" id="assistant-send-button" type="button">Envoyer à CSAgent</button><button class="button-primary is-danger" id="assistant-stop-button" type="button" hidden>Arrêter</button><span class="hint-text" style="align-self:center">Ctrl + Entrée pour envoyer</span></div></div></div></aside></div></div></dialog>
+
+<dialog id="rename-dialog" class="modal"><form class="modal-panel" id="rename-form"><h2 id="rename-title"></h2>
+<div><label for="rename-name-input">Nouveau nom du fichier</label><input type="text" id="rename-name-input" autocomplete="off" spellcheck="false"><p class="hint-text" id="rename-hint" style="margin-top:4px"></p></div>
+<div class="message-box" id="rename-error" role="alert" hidden></div>
+<div class="button-row"><button class="button-primary" id="rename-submit-button" type="submit"></button><button class="button-secondary" id="rename-cancel-button" type="button">Annuler</button></div></form></dialog>
+
+<dialog id="delete-dialog" class="modal"><div class="modal-panel"><h2 id="delete-title"></h2><p class="hint-text">Le fichier est déplacé dans <b>workflows/.corbeille/</b> : vous pourrez le récupérer à la main. L'historique des lancements est conservé.</p><div class="message-box" id="delete-error" role="alert" hidden></div><div class="button-row"><button class="button-primary is-danger" id="delete-confirm-button" type="button">Supprimer</button><button class="button-secondary" id="delete-cancel-button" type="button">Annuler</button></div></div></dialog>
+
+<dialog id="new-workflow-dialog" class="modal"><form class="modal-panel" id="new-workflow-form"><h2>Nouveau workflow</h2>
+<div><label for="new-workflow-name-input">Nom du fichier</label><input type="text" id="new-workflow-name-input" placeholder="mon-workflow" autocomplete="off" spellcheck="false"><p class="hint-text" style="margin-top:4px">Enregistré dans le dossier workflows (extension .yaml ajoutée si besoin).</p></div>
+<div><label for="new-workflow-category-input">Catégorie <span class="hint-text">(facultatif)</span></label><input type="text" id="new-workflow-category-input" list="new-workflow-category-list" maxlength="40" autocomplete="off" placeholder="Démo, IA…"><datalist id="new-workflow-category-list"></datalist></div>
+<fieldset id="new-workflow-templates"><legend class="hint-text" style="padding:0 0 4px">Point de départ</legend></fieldset>
+<div class="message-box" id="new-workflow-error" role="alert" hidden></div>
+<div class="button-row"><button class="button-primary" id="new-workflow-submit-button" type="submit">Créer</button><button class="button-secondary" id="new-workflow-cancel-button" type="button">Annuler</button></div></form></dialog>
+
+<dialog id="run-result-dialog" class="fullscreen"><div class="fullscreen-panel"><div class="fullscreen-header"><div><h2 id="run-result-title"></h2><div class="run-meta" id="run-result-meta"></div></div><div class="button-row"><button class="button-primary" id="run-result-relaunch-button">Relancer</button><button class="button-secondary" id="run-result-close-button">Fermer</button></div></div><div class="tab-bar" role="tablist" id="run-result-tabs"></div><div class="run-result-body" id="run-result-body"></div></div></dialog>
+
+<script type="text/javascript" src="/eel.js"></script>
+<script src="/core.js"></script>
+<script src="/html-template.js"></script>
+<script src="/state.js"></script>
+<script src="/workflow-list.js"></script>
+<script src="/workflow-panel.js"></script>
+<script src="/voice.js"></script>
+<script src="/engine-events.js"></script>
+<script src="/agent-status.js"></script>
+<script src="/yaml-editor.js"></script>
+<script src="/workflow-actions.js"></script>
+<script src="/assistant.js"></script>
+<script src="/run-result.js"></script>
+<script src="/main.js"></script>
+</body></html>

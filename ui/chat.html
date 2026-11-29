@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FlowPortal — Chat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Bricolage+Grotesque:wght@600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ══ Tokens (portal.css) ══════════════════════════════════════════════════ */
+:root {
+  --bg:       #f4f6f5;
+  --surface:  #fff;
+  --ink:      #14201d;
+  --mute:     #5b6b66;
+  --line:     #dbe3e0;
+  --accent:   #0e6a5c;
+  --accent-h: #0a5247;
+  --accent-ink: #fff;
+  --human:    #b7791f;
+  --mcp:      #2b5fb8;
+  --bad:      #b3261e;
+  --ok:       #1b7f4b;
+  --shadow:   0 1px 2px rgba(20,32,29,.06), 0 8px 24px -12px rgba(20,32,29,.18);
+  --font-body: "Hanken Grotesk","Segoe UI",system-ui,sans-serif;
+  --font-head: "Bricolage Grotesque","Segoe UI",system-ui,sans-serif;
+  --font-mono: "IBM Plex Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme="light"]) {
+    --bg:#0e1513; --surface:#151e1b; --ink:#e6efec; --mute:#93a39d;
+    --line:#27332f; --accent:#3fb59f; --accent-h:#33a08c; --accent-ink:#062019;
+    --human:#e0a64a; --mcp:#7da6ec; --bad:#f08a82; --ok:#59c98d;
+    --shadow:0 1px 2px #0006,0 8px 24px -12px #000a;
+  }
+}
+:root[data-theme="dark"] {
+  --bg:#0e1513; --surface:#151e1b; --ink:#e6efec; --mute:#93a39d;
+  --line:#27332f; --accent:#3fb59f; --accent-h:#33a08c; --accent-ink:#062019;
+  --human:#e0a64a; --mcp:#7da6ec; --bad:#f08a82; --ok:#59c98d;
+  --shadow:0 1px 2px #0006,0 8px 24px -12px #000a;
+}
+
+/* Thème Dracula : « mute » éclairci (#6272a4 officiel = 3:1 sur le fond) pour rester au contraste AA. */
+:root[data-theme="dracula"] {
+  color-scheme:dark;
+  --bg:#21222c; --surface:#282a36; --ink:#f8f8f2; --mute:#a3adcf;
+  --line:#44475a; --accent:#bd93f9; --accent-h:#a57ff0; --accent-ink:#282a36;
+  --human:#ffb86c; --mcp:#8be9fd; --bad:#ff7b7b; --ok:#50fa7b;
+  --shadow:0 1px 2px #0006,0 8px 24px -12px #000a;
+}
+
+/* Theme Yaru (Ubuntu): same values as portal.css; lightened accent and #181818 button text for AA contrast. */
+:root[data-theme="yaru"] {
+  color-scheme:dark;
+  --bg:#2c2c2c; --surface:#272727; --ink:#f7f7f7; --mute:#aea79f;
+  --line:#3d3d3d; --accent:#ee784e; --accent-h:#e95420; --accent-ink:#181818;
+  --human:#f99b11; --mcp:#19b6ee; --bad:#ef6e7d; --ok:#15c931;
+  --shadow:0 1px 2px #0006,0 8px 24px -12px #000a;
+}
+
+/* Theme Nocturne (original): same values as portal.css. */
+:root[data-theme="nocturne"] {
+  color-scheme:dark;
+  --bg:#090a10; --surface:#11131c; --ink:#eceef7; --mute:#9a9fb8;
+  --line:#2b3148; --accent:#6c9cff; --accent-h:#5887f0; --accent-ink:#070a14;
+  --human:#ffb454; --mcp:#c39bff; --bad:#ff7088; --ok:#4fe08a;
+  --shadow:0 1px 2px #0008,0 8px 24px -12px #000c;
+}
+
+/* ══ Reset & base (portal.css) ════════════════════════════════════════════ */
+*,*::before,*::after { box-sizing:border-box; }
+* { scrollbar-width:thin; scrollbar-color:var(--line) transparent; }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 var(--font-body); transition:background .2s,color .2s; }
+h1,h2,h3 { font-family:var(--font-head); margin:0; letter-spacing:-.01em; }
+
+/* ══ Composants partagés (portal.css) ════════════════════════════════════ */
+.status-chip {
+  display:inline-flex; align-items:center; gap:6px;
+  padding:4px 10px; border:1px solid var(--line); border-radius:999px;
+  background:var(--surface); font-size:13px; color:var(--mute); text-decoration:none;
+}
+.status-dot { width:8px; height:8px; border-radius:50%; background:var(--ok); }
+.status-dot.off { background:var(--bad); }
+
+.button-primary {
+  display:inline-flex; align-items:center; gap:5px;
+  padding:8px 16px; border-radius:9px;
+  border:1px solid var(--accent); background:var(--accent); color:var(--accent-ink);
+  font:600 inherit; cursor:pointer; transition:background .15s;
+}
+.button-primary:hover  { background:var(--accent-h); border-color:var(--accent-h); }
+.button-primary:active { transform:scale(.97); }
+.button-primary:disabled { opacity:.45; cursor:not-allowed; }
+.button-primary.is-ghost {
+  background:transparent; color:var(--ink); border-color:var(--line);
+}
+.button-primary.is-ghost:hover { border-color:var(--accent); color:var(--accent); background:transparent; }
+
+.button-secondary {
+  padding:6px 12px; border:1px solid var(--line); border-radius:999px;
+  background:transparent; color:var(--ink); font:inherit; font-size:13px; cursor:pointer;
+  text-decoration:none; transition:border-color .15s;
+}
+.button-secondary:hover { border-color:var(--accent); color:var(--accent); }
+
+.button-row { display:flex; gap:8px; flex-wrap:wrap; }
+.hint-text   { font-size:13px; color:var(--mute); margin:0; }
+
+/* Étapes */
+.step-dot        { width:12px; height:12px; border-radius:50%; background:var(--line); flex:0 0 auto; }
+.step-dot.agent  { background:var(--accent); }
+.step-dot.python { background:var(--mute); }
+.step-dot.shell  { background:var(--mute); }
+.step-dot.file_write { background:var(--ok); }
+.step-dot.mcp_call,.step-dot.mcp_tools { background:var(--mcp); }
+.step-dot.human_approval,.step-dot.user_input { background:var(--human); border-radius:3px; transform:rotate(45deg); }
+.step-connector  { height:2px; background:var(--line); flex:1 1 4px; min-width:3px; }
+.step-ellipsis   { flex:0 0 auto; font-size:10px; color:var(--mute); white-space:nowrap; margin:0 2px; }
+
+/* Tags */
+.tag-list { display:flex; flex-wrap:wrap; gap:6px; }
+.tag   { font-size:12px; padding:2px 8px; border-radius:6px; border:1px solid var(--line); color:var(--mute); }
+.tag.tag-fw,.tag.tag-file_write { color:var(--ok);    border-color:var(--ok); }
+.tag.tag-py,.tag.tag-python     { color:var(--mcp);   border-color:var(--mcp); }
+.tag.tag-sh,.tag.tag-shell      { color:var(--human); border-color:var(--human); }
+.tag.tag-ai,.tag.tag-agent      { color:var(--accent);border-color:var(--accent); }
+
+/* Résumé de lancement */
+.run-summary          { border:1px solid var(--ok);  border-radius:10px; padding:12px; color:var(--ok); }
+.run-summary.bad,
+.run-summary.is-error { border-color:var(--bad);  color:var(--bad); }
+.run-summary.stop     { border-color:var(--human); color:var(--human); }
+.run-summary-header   { display:flex; align-items:center; gap:8px; margin-bottom:8px; font-weight:600; font-size:14px; }
+.run-id-badge         { margin-left:auto; font:400 11px/1 var(--font-mono); color:var(--mute); }
+
+ol.step-list { list-style:none; margin:0; padding:0; display:grid; gap:2px; }
+ol.step-list li { display:flex; gap:10px; align-items:flex-start; padding:7px 8px; border-radius:8px; font-size:14px; }
+ol.step-list li.ok { background:color-mix(in srgb,var(--ok) 8%,transparent); }
+ol.step-list li .step-icon { width:18px; flex:0 0 18px; text-align:center; font-weight:700; color:var(--mute); }
+ol.step-list li.ok .step-icon  { color:var(--ok); }
+ol.step-list li.err .step-icon { color:var(--bad); }
+ol.step-list small { display:block; color:var(--mute); font:12px var(--font-mono); }
+
+.run-files  { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.file-pill  {
+  display:inline-flex; align-items:center; gap:4px; cursor:pointer;
+  padding:3px 9px; border:1px solid var(--ok); border-radius:5px;
+  font:11px var(--font-mono); color:var(--ok);
+  background:color-mix(in srgb,var(--ok) 6%,transparent);
+}
+.file-pill:hover { background:color-mix(in srgb,var(--ok) 14%,transparent); }
+
+/* Carte de workflow */
+.wf-card {
+  background:var(--surface); border:1px solid var(--line); border-radius:14px;
+  overflow:hidden; box-shadow:var(--shadow); max-width:520px; transition:border-color .15s;
+}
+.wf-card:hover { border-color:var(--accent); }
+.wf-header { padding:15px 16px 10px; }
+.wf-name   { font-family:var(--font-head); font-size:16px; font-weight:700; margin-bottom:3px; }
+.wf-desc   { font-size:13px; color:var(--mute); line-height:1.5; }
+.wf-step-tl{ display:flex; align-items:center; height:14px; padding:0 16px 10px; }
+
+/* Proposition de modification : étapes touchées */
+.proposal-steps { list-style:none; margin:2px 0 8px; padding:0; display:flex; flex-direction:column; gap:2px; }
+.proposal-step { display:flex; align-items:baseline; flex-wrap:wrap; gap:3px 8px; padding:4px 8px; border-radius:7px; font-size:13px; }
+.proposal-step.is-new { background:color-mix(in srgb,var(--ok) 10%,transparent); }
+.proposal-step.is-mod { background:color-mix(in srgb,var(--human) 10%,transparent); }
+.proposal-step-num { width:18px; height:18px; border-radius:50%; border:1px solid var(--line); color:var(--mute); font-size:10px; font-weight:600; display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; align-self:center; }
+.proposal-step .tag { font-size:11px; padding:1px 7px; }
+.proposal-step-title { flex:1 1 auto; min-width:0; }
+.proposal-badge { font-size:10px; font-weight:700; padding:1px 6px; border-radius:999px; border:1px solid var(--line); color:var(--mute); white-space:nowrap; }
+.proposal-badge.new  { color:var(--ok);    border-color:var(--ok); }
+.proposal-badge.mod  { color:var(--human); border-color:var(--human); }
+.proposal-badge.warn { color:var(--human); border-color:var(--human); }
+.proposal-problem { flex-basis:100%; padding-left:26px; font-size:12px; }
+.proposal-problem.error { color:var(--bad); }
+.proposal-problem.warn  { color:var(--human); }
+.proposal-removed { margin:0 0 6px; font-size:12px; color:var(--mute); }
+.proposal-removed s { color:var(--bad); }
+.proposal-note { margin:0 0 6px; font-size:12.5px; color:var(--mute); }
+.proposal-note.warn { color:var(--human); }
+.proposal-steps.is-compact .is-same { display:none; }
+.proposal-steps-wrap.show-all .proposal-steps.is-compact .is-same { display:flex; }
+.proposal-toggle { background:none; border:none; padding:0; margin:0 0 8px; color:var(--accent); font:inherit; font-size:12px; cursor:pointer; }
+.proposal-toggle:hover { text-decoration:underline; }
+.proposal-toggle:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+/* Chip de contexte workflow actif */
+.chat-context-bar {
+  display:none; align-items:center; gap:7px;
+  padding:5px 12px 0;
+  font-size:12px; color:var(--mute);
+}
+.chat-context-bar.visible { display:flex; }
+.context-chip {
+  display:inline-flex; align-items:center; gap:5px;
+  padding:3px 8px 3px 9px; border-radius:999px;
+  background:color-mix(in srgb,var(--accent) 10%,var(--surface));
+  border:1px solid color-mix(in srgb,var(--accent) 30%,var(--line));
+  color:var(--accent); font-size:12px; font-weight:500;
+}
+.context-chip-clear {
+  background:none; border:none; cursor:pointer; color:var(--mute);
+  font-size:14px; line-height:1; padding:0 1px; border-radius:3px;
+}
+.context-chip-clear:hover { color:var(--bad); }
+.context-link { background:none; border:none; padding:0; cursor:pointer; color:var(--accent); font:inherit; font-size:12px; text-decoration:underline; text-underline-offset:2px; }
+.context-link:hover { color:var(--accent-h); }
+
+/* focus-visible global */
+button:focus-visible,input:focus-visible,textarea:focus-visible {
+  outline:2px solid var(--accent); outline-offset:2px;
+}
+
+/* ══ Mise en page ═════════════════════════════════════════════════════════ */
+body { display:flex; height:100vh; overflow:hidden; }
+
+/* ── Barre latérale ───────────────────────────────────────────────────── */
+.chat-sidebar {
+  width:clamp(240px, 28vw, 360px); min-width:240px;   /* 360 px sur écran large ; plus étroite sur petit écran */
+  background:var(--surface); border-right:1px solid var(--line);
+  display:flex; flex-direction:column;
+}
+.chat-sidebar-header { padding:16px 14px 10px; border-bottom:1px solid var(--line); }
+.chat-sidebar-header h1 { font-size:16px; font-weight:700; }
+
+.sidebar-panel { display:none; flex:1; flex-direction:column; overflow:hidden; }
+.sidebar-panel.active { display:flex; }
+
+.new-conversation-button {
+  margin:10px 12px 6px; padding:8px 12px;
+  background:var(--accent); color:var(--accent-ink);
+  border:none; border-radius:8px;
+  font:600 12px/1 var(--font-body); cursor:pointer;
+  display:flex; align-items:center; gap:6px; transition:background .15s;
+}
+.new-conversation-button:hover { background:var(--accent-h); }
+
+.section-label { font-size:11px; font-weight:600; letter-spacing:.6px; text-transform:uppercase; color:var(--mute); padding:8px 16px 3px; }
+
+.workflow-search-wrap { padding:8px 12px 4px; }
+.workflow-search-wrap input {
+  width:100%; padding:6px 10px;
+  border:1px solid var(--line); border-radius:8px;
+  background:var(--bg); color:var(--ink); font:12px var(--font-body);
+}
+.wf-list-wrap { flex:1; overflow-y:auto; }
+.wf-list-item {
+  margin:5px 12px; padding:9px 12px; cursor:pointer;
+  background:var(--bg); border:1px solid var(--line); border-radius:12px;
+  transition:background .12s, border-color .12s;
+}
+.wf-list-item:hover { background:var(--surface); border-color:color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.wf-list-title { display:flex; align-items:center; gap:8px; }
+.wf-list-ico { font-size:15px; flex:none; }
+.wf-list-name { font-size:13px; font-weight:600; color:var(--ink); flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.wf-list-desc { margin-top:3px; font-size:12px; line-height:1.4; color:var(--mute);
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.wf-list-group-head { display:flex; align-items:center; gap:7px; width:100%; padding:10px 16px 3px; border:0; background:none; cursor:pointer;
+  font:600 11.5px/1.2 var(--font-body); color:var(--mute); text-align:left; }
+.wf-list-group-head:hover { color:var(--ink); }
+.wf-list-group-caret { font-size:10px; width:10px; transition:transform .15s; }
+.wf-list-group.is-collapsed .wf-list-group-caret { transform:rotate(-90deg); }
+.wf-list-group.is-collapsed .wf-list-item { display:none; }
+#chat-workflow-list.is-searching .wf-list-group.is-collapsed .wf-list-item { display:block; }
+.wf-list-group-dot { width:8px; height:8px; border-radius:50%; background:hsl(var(--cat-hue,0) 65% 55%); flex:none; }
+.wf-list-group-count { margin-left:auto; font-weight:500; opacity:.7; }
+
+.sidebar-portal-link { padding:8px 10px; border-top:1px solid var(--line); }
+
+/* ── Zone principale ──────────────────────────────────────────────────── */
+.chat-main { flex:1; display:flex; flex-direction:column; min-width:0; }
+.chat-topbar {
+  display:flex; align-items:center; gap:10px; padding:11px 20px;
+  background:var(--surface); border-bottom:1px solid var(--line);
+  box-shadow:0 1px 3px rgba(20,32,29,.06);
+}
+.chat-topbar h2  { font-size:16px; font-weight:700; }
+.chat-topbar .sub { font-size:13px; color:var(--mute); }
+.chat-topbar-actions { margin-left:auto; display:flex; gap:8px; align-items:center; }
+
+.chat-messages-wrap {
+  flex:1; overflow-y:auto; padding:24px 20px;
+  display:flex; flex-direction:column; gap:18px;
+}
+
+/* Bulles */
+.chat-message { display:flex; gap:11px; max-width:820px; width:100%; }
+.chat-message.user      { align-self:flex-end;    flex-direction:row-reverse; }
+.chat-message.assistant { align-self:flex-start; }
+.chat-avatar {
+  width:28px; height:28px; border-radius:50%;
+  display:flex; align-items:center; justify-content:center;
+  font-size:11px; font-weight:700; flex-shrink:0; margin-top:3px;
+}
+.chat-avatar.user-avatar      { background:var(--accent); color:var(--accent-ink); }
+.chat-avatar.assistant-avatar { background:var(--ink); color:var(--surface); font-size:13px; }
+.chat-bubble { padding:9px 13px; border-radius:11px; font-size:14px; line-height:1.6; max-width:640px; }
+.chat-message.user .chat-bubble      { background:color-mix(in srgb,var(--accent) 12%,var(--surface)); border-radius:11px 3px 11px 11px; }
+.chat-message.assistant .chat-bubble { background:var(--surface); border:1px solid var(--line); border-radius:3px 11px 11px 11px; box-shadow:0 1px 3px rgba(20,32,29,.06); }
+
+/* Indicateur de frappe */
+.typing-indicator { display:flex; gap:5px; align-items:center; padding:2px 0; }
+.typing-indicator span { width:6px; height:6px; border-radius:50%; background:var(--mute); animation:typing-blink 1.1s ease-in-out infinite; }
+.typing-indicator span:nth-child(2) { animation-delay:.18s; }
+.typing-indicator span:nth-child(3) { animation-delay:.36s; }
+@keyframes typing-blink { 0%,80%,100%{opacity:.3;transform:scale(.75);}40%{opacity:1;transform:scale(1);} }
+
+/* Zone de saisie */
+.chat-input-area { padding:11px 20px 14px; background:var(--surface); border-top:1px solid var(--line); }
+.chat-input-wrap {
+  display:flex; align-items:flex-end; gap:8px;
+  background:var(--bg); border:1px solid var(--line); border-radius:11px; padding:8px 10px;
+  transition:border-color .2s;
+}
+.chat-input-wrap:focus-within { border-color:var(--accent); }
+.chat-input-textarea { flex:1; background:none; border:none; outline:none; color:var(--ink); font:14px/1.5 var(--font-body); resize:none; min-height:24px; max-height:180px; }
+.chat-input-textarea::placeholder { color:var(--mute); }
+/* Fenêtre « Voir le résultat complet » */
+.result-dialog { width:min(860px,94vw); max-height:88vh; padding:0; border:1px solid var(--line); border-radius:12px; background:var(--surface); color:var(--ink); }
+.result-dialog::backdrop { background:rgba(0,0,0,.45); }
+.result-dialog[open] { display:flex; flex-direction:column; }
+.result-head { display:flex; align-items:flex-start; gap:12px; padding:14px 18px 10px; border-bottom:1px solid var(--line); }
+.result-head h2 { margin:0; font-size:16px; }
+.result-meta { color:var(--mute); font-size:12px; margin-top:3px; }
+.result-tabs { display:flex; gap:4px; padding:8px 14px 0; border-bottom:1px solid var(--line); }
+.result-tabs button { background:none; border:none; border-bottom:2px solid transparent; padding:6px 10px; color:var(--mute); cursor:pointer; font:inherit; font-size:13px; }
+.result-tabs button[aria-selected="true"] { color:var(--ink); border-bottom-color:var(--accent); }
+.result-body { padding:14px 18px 18px; overflow:auto; min-height:120px; }
+.result-body details { border:1px solid var(--line); border-radius:8px; margin-bottom:8px; background:var(--bg); }
+.result-body summary { cursor:pointer; padding:8px 10px; display:flex; gap:8px; font-size:13px; }
+.result-body details.ok > summary .ri { color:var(--ok); }
+.result-body details.error > summary .ri { color:var(--bad); }
+.result-body pre { margin:0; padding:10px 12px; overflow:auto; max-height:320px; font:12px/1.5 ui-monospace,Consolas,monospace; white-space:pre-wrap; border-top:1px solid var(--line); }
+.result-files { display:grid; grid-template-columns:minmax(160px,240px) 1fr; gap:12px; }
+.result-files .flist { display:flex; flex-direction:column; gap:4px; }
+.result-files .flist button { text-align:left; background:var(--bg); border:1px solid var(--line); border-radius:7px; padding:6px 8px; color:var(--ink); cursor:pointer; font:inherit; font-size:12px; word-break:break-all; }
+.result-files .flist button[aria-pressed="true"] { border-color:var(--accent); }
+.result-empty { color:var(--mute); font-size:13px; padding:10px 0; }
+@media (max-width:640px) { .result-files { grid-template-columns:1fr; } }
+.chat-mic-button { height:30px; min-width:30px; padding:0 8px; border-radius:7px; background:none; border:1px solid var(--line); cursor:pointer; color:var(--ink); font-size:14px; flex-shrink:0; }
+.chat-mic-button:hover:not(:disabled) { border-color:var(--accent); }
+.chat-mic-button.recording { background:#b42318; border-color:#b42318; color:#fff; font-size:12px; }
+.chat-mic-button:disabled { color:var(--mute); cursor:default; }
+.chat-voice-line { min-height:0; font-size:12px; margin-top:4px; }
+.chat-voice-line:empty { display:none; }
+#chat-voice-status { color:var(--mute); }
+#chat-voice-error { color:#b42318; }
+.chat-send-button { width:30px; height:30px; border-radius:7px; background:var(--accent); border:none; cursor:pointer; color:var(--accent-ink); font-size:14px; display:flex; align-items:center; justify-content:center; flex-shrink:0; transition:background .15s; }
+.chat-send-button:hover    { background:var(--accent-h); }
+.chat-send-button:disabled { background:var(--line); color:var(--mute); cursor:default; }
+.chat-input-hint { margin-top:5px; text-align:center; font-size:11px; color:var(--mute); }
+
+/* Panneau YAML : fixé à droite, il réduit la zone de chat au lieu de la recouvrir. Le chat reste utilisable
+   (on peut demander une modification à l'assistant en regardant le YAML) et son bouton d'envoi reste visible. */
+.yaml-panel-backdrop { display:none; flex:none; }
+.yaml-panel-backdrop.open { display:flex; align-items:stretch; }
+.yaml-panel-wrap { background:var(--surface); color:var(--ink); width:clamp(420px,38vw,720px); display:flex; flex-direction:column; border-left:1px solid var(--line); animation:yaml-slide-in .2s cubic-bezier(.25,.46,.45,.94); }
+/* Fenêtre étroite : la barre latérale se masque tant que le panneau est ouvert, pour laisser la place au chat.
+   Sous 640 px il n'y a plus de place pour deux colonnes : le panneau passe par-dessus (« Fermer » pour revenir). */
+/* Panneau YAML ouvert : la barre latérale reprend sa largeur d'origine pour laisser la place au chat. */
+body.yaml-open .chat-sidebar { width:240px; }
+@media (max-width:1100px) { body.yaml-open .chat-sidebar { display:none; } }
+@media (max-width:640px) {
+  .yaml-panel-backdrop.open { position:fixed; inset:0; z-index:100; }
+  .yaml-panel-wrap { width:100vw; }
+}
+@keyframes yaml-slide-in { from{transform:translateX(100%);} to{transform:translateX(0);} }
+.yaml-panel-header { display:flex; align-items:center; gap:10px; padding:13px 16px; border-bottom:1px solid var(--line); }
+.yaml-panel-header h3 { font-size:15px; font-weight:700; }
+.yaml-panel-header .sub { font-size:12px; color:var(--mute); }
+.yaml-panel-toolbar { display:flex; justify-content:space-between; align-items:center; padding:8px 16px; border-bottom:1px solid var(--line); font-size:12px; color:var(--mute); }
+#yaml-panel-textarea { flex:1; width:100%; padding:14px 16px; background:var(--bg); color:var(--ink); border:none; outline:none; font:13px/1.7 var(--font-mono); resize:none; tab-size:2; }
+
+@keyframes spin { to{transform:rotate(360deg);} }
+.spin { display:inline-block; animation:spin .65s linear infinite; }
+#chat-scroll-anchor { height:1px; }
+
+
+/* ── Statut : brouillon / testé ──────────────────────────────────────────── */
+.wf-cat { display:inline-block; font-size:11.5px; font-weight:600; padding:2px 9px; border-radius:999px; vertical-align:middle;
+  color:color-mix(in srgb, hsl(var(--cat-hue,0) 75% 50%) 55%, var(--ink));
+  background:hsl(var(--cat-hue,0) 60% 50% / 0.15); }
+.status-badge { display:inline-block; font-size:11px; font-weight:500; padding:1px 8px; border-radius:999px; vertical-align:middle; white-space:nowrap; }
+.status-badge.is-draft  { color:var(--human); background:color-mix(in srgb, var(--human) 14%, transparent); }
+.status-badge.is-tested { color:var(--ok); background:color-mix(in srgb, var(--ok) 14%, transparent); }
+.validation-banner { padding:10px 12px; border:1px solid var(--ok); border-radius:10px; background:color-mix(in srgb, var(--ok) 8%, transparent); font-size:13px; }
+
+/* ── Suggestions de l'écran d'accueil ─────────────────────────────────────── */
+.chat-suggestions { display:grid; gap:8px; margin:-4px 0 0 44px; }
+.suggestions-title { font-size:12px; color:var(--mute); }
+.suggestions-row { display:flex; flex-wrap:wrap; gap:8px; }
+.model-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px; }
+.model-card { position:relative; display:flex; flex-direction:column; gap:4px; text-align:left; font:inherit; cursor:pointer;
+  padding:11px 13px; background:var(--surface); border:1px solid var(--line); border-radius:12px; color:var(--ink); }
+.model-card:hover { border-color:var(--accent); }
+.model-card:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.model-title { display:flex; align-items:center; gap:8px; font-size:13.5px; font-weight:600; }
+.model-ico { font-size:16px; }
+.model-desc { font-size:12px; line-height:1.4; color:var(--mute); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.model-setup { align-self:flex-start; margin-top:2px; font-size:11px; font-weight:600; padding:1px 8px; border-radius:999px; background:color-mix(in srgb, var(--human, #b7791f) 16%, transparent); color:var(--human, #b7791f); }
+.suggestion-chip { font:inherit; font-size:13px; padding:7px 14px; border:1px solid var(--line); border-radius:999px; background:var(--surface); color:var(--ink); cursor:pointer; }
+.suggestion-chip:hover { border-color:var(--accent); color:var(--accent); }
+.suggestion-chip:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+/* ── Carte de suivi d'un lancement ───────────────────────────────────────── */
+.live-run-card { display:grid; gap:10px; min-width:min(420px,100%); padding:12px 14px; background:var(--surface); border:1px solid var(--line); border-radius:12px; }
+.live-run-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.sc-status { font-size:12px; padding:2px 10px; border-radius:999px; white-space:nowrap; }
+.sc-status.running, .sc-status.wait { color:var(--human); background:color-mix(in srgb, var(--human) 14%, transparent); }
+.sc-progress { display:flex; align-items:center; gap:10px; }
+.sc-bar { flex:1; height:8px; background:var(--line); border-radius:999px; overflow:hidden; }
+.sc-bar .fill { height:100%; background:var(--accent); border-radius:999px; transition:width .4s; }
+.sc-count { font-size:12px; color:var(--mute); white-space:nowrap; }
+.sc-step.done { color:var(--mute); }
+.sc-step.done .sc-ico { background:color-mix(in srgb, var(--ok) 15%, transparent); }
+.sc-step.active { background:color-mix(in srgb, var(--accent) 10%, transparent); font-weight:600; }
+.sc-step.active .sc-ico { background:var(--accent); color:var(--accent-ink); }
+.sc-step.pending { color:var(--mute); }
+.sc-step.err { color:var(--bad); }
+.sc-step .sc-check { margin-left:auto; color:var(--ok); font-weight:700; }
+.sc-step.err .sc-check { color:var(--bad); }
+
+/* ── Vue simple / vue développeur (body[data-view]) ─────────────────────── */
+body[data-view="simple"] .dev-only    { display:none !important; }
+body[data-view="dev"]    .simple-only { display:none !important; }
+.sc-steps { display:grid; gap:4px; list-style:none; margin:0; padding:0 12px 10px; }
+.sc-step { display:flex; align-items:center; gap:10px; font-size:13px; padding:6px 8px; border-radius:8px; }
+.sc-ico { width:24px; height:24px; border-radius:50%; background:var(--bg); display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:13px; }
+.sc-step.is-new { background:color-mix(in srgb, var(--ok) 10%, transparent); }
+.sc-step.is-mod { background:color-mix(in srgb, var(--human) 10%, transparent); }
+.sc-step.is-new .sc-ico { background:color-mix(in srgb, var(--ok) 20%, transparent); }
+.sc-step-main { display:grid; gap:1px; flex:1; min-width:0; }
+.sc-step-kind { font-size:11px; color:var(--mute); }
+.sc-step-badges { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.proposal-step.simple-only { align-items:center; }
+.sc-step-problems { flex-basis:100%; display:grid; gap:2px; padding-left:34px; }
+.sc-step-problems:empty { display:none; }
+</style>
+</head>
+<body>
+
+<!-- ══ BARRE LATÉRALE ══ -->
+<nav class="chat-sidebar">
+  <div class="chat-sidebar-header">
+    <h1>FlowPortal</h1>
+  </div>
+
+  <!-- Panneau unique : workflows (pas d'historique de conversations pour l'instant) -->
+  <div class="sidebar-panel active" id="sidebar-panel-workflows">
+    <button class="new-conversation-button" onclick="startNewConversation()">+ Nouvelle conversation</button>
+    <div class="workflow-search-wrap">
+      <input type="search" placeholder="Rechercher…"
+             oninput="filterWorkflowList(this.value)" aria-label="Rechercher un workflow">
+    </div>
+    <div class="wf-list-wrap">
+      <div class="section-label">Mes workflows</div>
+      <div id="chat-workflow-list">
+        <p class="hint-text" style="padding:12px 16px">Chargement…</p>
+      </div>
+    </div>
+    <div class="sidebar-portal-link">
+      <a href="/portal.html" class="button-primary is-ghost"
+         style="display:flex;justify-content:center;font-size:12px;padding:7px;text-decoration:none">
+        ⚡ Voir le portail complet
+      </a>
+    </div>
+  </div>
+</nav>
+
+<!-- ══ ZONE PRINCIPALE ══ -->
+<main class="chat-main">
+
+  <div class="chat-topbar">
+    <h2>CSAgent</h2>
+    <span class="sub">— assistant de workflows</span>
+    <div class="chat-topbar-actions">
+      <span class="status-chip" id="chat-engine-status-chip">
+        <span class="status-dot"></span>CSAgent actif
+      </span>
+      <a href="/portal.html" class="button-secondary">⚡ Portail</a>
+      <button class="button-secondary" id="view-toggle-button" title="Afficher ou masquer les détails techniques">Vue développeur</button>
+      <button class="button-secondary" id="theme-toggle-button">Thème</button>
+    </div>
+  </div>
+
+  <div class="chat-messages-wrap" id="chat-messages">
+    <div class="chat-message assistant" id="chat-welcome-message">
+      <div class="chat-avatar assistant-avatar">⚡</div>
+      <div class="chat-bubble">
+        Bonjour ! Que souhaitez-vous faire ?<br>
+        Décrivez-le avec vos mots, je m'occupe du reste. Vous pouvez aussi choisir un de vos workflows dans la colonne de gauche.
+      </div>
+    </div>
+    <div id="chat-scroll-anchor"></div>
+  </div>
+
+  <div class="chat-input-area">
+    <div class="chat-context-bar" id="chat-context-bar">
+      Modifier :
+      <span class="context-chip" id="chat-context-chip">
+        <span id="chat-context-filename">—</span>
+        <button class="context-chip-clear" id="chat-context-clear"
+                aria-label="Désactiver le workflow actif" title="Désactiver">×</button>
+      </span>
+      <button type="button" class="context-link" id="chat-context-yaml"
+              title="Afficher le fichier YAML de ce workflow (lecture seule)">⌄ Voir le YAML</button>
+    </div>
+    <div class="chat-input-wrap">
+      <textarea class="chat-input-textarea" id="chat-input-textarea"
+                placeholder="Décrivez votre workflow, ou demandez à lancer un existant…"
+                rows="1" aria-label="Saisie du message"></textarea>
+      <button class="chat-mic-button" id="chat-mic-button" type="button"
+              aria-label="Dicter le message" aria-pressed="false" title="Dicter le message">🎙</button>
+      <button class="chat-send-button" id="chat-send-button"
+              aria-label="Envoyer" disabled>↑</button>
+    </div>
+    <div class="chat-voice-line">
+      <span id="chat-voice-status" role="status" aria-live="polite"></span>
+      <span id="chat-voice-error" role="alert" hidden></span>
+    </div>
+    <p class="chat-input-hint">FlowPortal génère et exécute des workflows YAML · vos fichiers restent locaux</p>
+  </div>
+
+</main>
+
+<!-- ══ RÉSULTAT D'UN LANCEMENT ══ -->
+<dialog class="result-dialog" id="chat-result-dialog" aria-labelledby="chat-result-title">
+  <div class="result-head">
+    <div style="flex:1">
+      <h2 id="chat-result-title"></h2>
+      <div class="result-meta" id="chat-result-meta"></div>
+    </div>
+    <button class="button-primary" id="chat-result-relaunch" type="button">↻ Relancer</button>
+    <button class="button-primary is-ghost" id="chat-result-close" type="button">Fermer</button>
+  </div>
+  <div class="result-tabs" role="tablist" id="chat-result-tabs"></div>
+  <div class="result-body" id="chat-result-body"></div>
+</dialog>
+
+<!-- ══ PANNEAU YAML ══ -->
+<div class="yaml-panel-backdrop" id="yaml-panel-backdrop">
+  <div class="yaml-panel-wrap">
+    <div class="yaml-panel-header">
+      <div>
+        <h3 id="yaml-panel-title">workflow.yaml</h3>
+        <span class="sub" id="yaml-panel-subtitle">Workflow YAML</span>
+      </div>
+      <div style="margin-left:auto;display:flex;gap:6px">
+        <button class="button-primary" id="yaml-save-button" onclick="saveYamlFromPanel()" hidden>💾 Enregistrer</button>
+        <button class="button-primary is-ghost" id="yaml-copy-button" onclick="copyYamlToClipboard()">📋 Copier</button>
+        <button class="button-secondary" onclick="closeYamlPanel()">Fermer</button>
+      </div>
+    </div>
+    <div class="yaml-panel-toolbar">
+      <span id="yaml-panel-filename">workflow.yaml</span>
+      <span id="yaml-panel-status" style="color:var(--mute);font-size:11px"></span>
+    </div>
+    <textarea id="yaml-panel-textarea" spellcheck="false"></textarea>
+  </div>
+</div>
+
+<script type="text/javascript" src="/eel.js"></script>
+<script src="/core.js"></script>
+<script src="/html-template.js"></script>
+<script src="/state.js"></script>
+<script src="/engine-events.js"></script>
+<script src="/agent-status.js"></script>
+<script src="/voice.js"></script>
+<script src="/chat.js"></script>
+</body></html>

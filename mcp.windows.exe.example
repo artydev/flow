@@ -1,0 +1,10 @@
+// Windows, FlowPortal.exe a cote de ce fichier. CSAgent --mcp-config mcp.json
+{
+  "mcpServers": {
+    "csflow": {
+      "command": "FlowPortal.exe",
+      "args": ["--mcp"],
+      "cwd": "."
+    }
+  }
+}
