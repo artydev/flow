@@ -109,7 +109,7 @@ ol{padding-left:18px;margin:4px 0;color:#888;font-size:12px}
 <aside>
 <b>Éditeur Pillow</b> <small id="name"></small>
 <h2>Effets</h2><div id="fx"></div>
-<h2>Réglages (aperçu direct)</h2><div id="adj"></div><button class="p" id="apadj">Appliquer</button> <button id="rsadj">Remettre</button>
+<h2>Réglages (aperçu direct)</h2><div id="adj"></div><button class="p" id="apadj">Appliquer</button> <button id="rsadj" title="Remet les curseurs à 1 et retire les réglages déjà appliqués">Remettre</button>
 <h2>Flou</h2><label><span>Rayon</span><input type="range" id="blur" min="0" max="20" step="0.5" value="0"><span id="blurv">0</span></label><button id="apblur">Appliquer</button>
 <h2>Géométrie</h2>
 <button data-op='{"op":"rotate","deg":-90}'>⟲ 90°</button><button data-op='{"op":"rotate","deg":90}'>⟳ 90°</button><button data-op='{"op":"flip","dir":"h"}'>Miroir ↔</button><button data-op='{"op":"flip","dir":"v"}'>Miroir ↕</button>
@@ -140,7 +140,7 @@ function hist(){$("hist").innerHTML=ops.map(o=>`<li>${FX[o.op]||({adjust:"Régla
 function resetSliders(){document.querySelectorAll("[data-adj]").forEach(i=>i.value=1);$("blur").value=0}
 document.querySelectorAll("[data-op]").forEach(b=>b.onclick=()=>push(JSON.parse(b.dataset.op)));
 document.querySelectorAll("[data-adj],#blur").forEach(i=>i.oninput=soon);
-$("apadj").onclick=()=>{const p=pending();if(p){resetSliders2("adj");push(p)}};$("rsadj").onclick=()=>{resetSliders2("adj");render()};
+$("apadj").onclick=()=>{const p=pending();if(p){resetSliders2("adj");push(p)}};$("rsadj").onclick=()=>{resetSliders2("adj");const n=ops.length;ops=ops.filter(o=>o.op!=="adjust");if(ops.length!==n){redo=[];hist()}render()};
 function resetSliders2(w){if(w==="adj")document.querySelectorAll("[data-adj]").forEach(i=>{i.value=1;i.nextElementSibling.textContent=1})}
 $("apblur").onclick=()=>{const b=+$("blur").value;if(b>0){$("blur").value=0;push({op:"blur",radius:b})}};
 $("aprot").onclick=()=>push({op:"rotate",deg:+$("deg").value});$("aprs").onclick=()=>push({op:"resize",pct:+$("pct").value});
