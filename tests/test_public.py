@@ -81,6 +81,16 @@ def engine(public, app, event):
         app._run_busy.clear()
 
 
+class PageStatsTests(unittest.TestCase):
+    def test_public_page_loads_goatcounter_and_portal_does_not(self):
+        public = (ROOT / "ui" / "public.html").read_text(encoding="utf-8")
+        portal = (ROOT / "ui" / "portal.html").read_text(encoding="utf-8")
+        self.assertIn('data-goatcounter="https://artydev.goatcounter.com/count"', public)
+        self.assertIn('id="visits"', public)             # emplacement du compteur visible
+        self.assertIn('path: "TOTAL"', public)
+        self.assertNotIn("goatcounter", portal)          # les visites du propriétaire ne sont pas comptées
+
+
 @unittest.skipUnless(HAVE_FASTAPI, "fastapi et httpx requis")
 class CategoryTests(unittest.TestCase):
     def test_list_carries_a_bounded_category_and_is_sorted_by_it(self):
