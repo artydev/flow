@@ -209,6 +209,16 @@ class HttpTests(unittest.TestCase):
     def post(self, url, body, headers=None):
         return self.client.post(url, json=body, headers=headers or {})
 
+    def test_public_page_uses_the_site_stylesheet(self):
+        page = self.client.get("/public.html")
+        self.assertIn('href="/portal.css"', page.text)
+        css = self.client.get("/portal.css")
+        self.assertEqual(css.status_code, 200)
+        self.assertIn("--accent", css.text)
+        # la page n'a besoin d'aucun autre fichier : scripts du portail et pages d'administration restent fermés
+        for path in ("/core.js", "/state.js", "/main.js", "/eel-shim.js", "/yaml-editor.js"):
+            self.assertEqual(self.client.get(path).status_code, 401, path)
+
     def test_anonymous_gets_the_public_page_and_list(self):
         self.assertEqual(self.client.get("/public.html").status_code, 200)
         r = self.client.get("/api/public/workflows")
