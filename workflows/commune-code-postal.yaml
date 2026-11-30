@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=../csflow.schema.json
-name: commune-code-postal
+name: "Communes d'un code postal"
+category: Cartes et territoire
 description: >-
   Trouve la ou les communes d'un code postal (nom, code INSEE, population, département, région).
   Source : API Géo (geo.api.gouv.fr), publique, sans clé. Aucun prérequis : pas de serveur MCP, pas d'agent.

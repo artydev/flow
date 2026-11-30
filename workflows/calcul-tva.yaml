@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=../csflow.schema.json
 name: "Calcul de la TVA"
+category: Argent et calculs
 description: >-
   Passe d'un montant hors taxes (HT) à toutes taxes comprises (TTC), ou l'inverse, aux taux français
   de TVA : 20 %, 10 %, 5,5 % et 2,1 %. Calcul local, sans service externe, sans clé, sans agent.

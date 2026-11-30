@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=../csflow.schema.json
 name: "Épargne à intérêts composés"
+category: Argent et calculs
 description: >-
   Simule l'épargne obtenue avec un capital de départ, un versement mensuel, un rendement annuel et une durée :
   montant final, total versé et intérêts gagnés. Calcul local, sans service externe, sans clé, sans agent.

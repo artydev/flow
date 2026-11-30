@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=../csflow.schema.json
-name: risques-adresse
+name: "Risques d'une adresse"
+category: Cartes et territoire
 description: >-
   Les risques naturels et technologiques connus à une adresse française (inondation, séisme, radon, argiles…).
   Sources : Géoplateforme de l'IGN (géocodage) et Géorisques (BRGM), publiques, sans clé.

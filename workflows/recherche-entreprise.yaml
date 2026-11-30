@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=../csflow.schema.json
-name: recherche-entreprise
+name: "Recherche d'entreprise"
+category: Entreprises
 description: >-
   Retrouve une entreprise française par son nom ou son SIREN (identité, adresse du siège, création, état).
   Source : API Recherche d'entreprises (recherche-entreprises.api.gouv.fr), publique, sans clé,

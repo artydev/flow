@@ -82,6 +82,20 @@ def engine(public, app, event):
 
 
 @unittest.skipUnless(HAVE_FASTAPI, "fastapi et httpx requis")
+class CategoryTests(unittest.TestCase):
+    def test_list_carries_a_bounded_category_and_is_sorted_by_it(self):
+        app, public = make_public(workflows=["carte-lieu.yaml", "hello-world.yaml", "troisieme.yaml"])
+        app.PORTAL.cards = {
+            "carte-lieu.yaml": {"title": "Carte lieu", "ready": True, "category": "  Cartes   et territoire "},
+            "hello-world.yaml": {"title": "Hello", "ready": True},                       # sans catégorie
+            "troisieme.yaml": {"title": "Alpha", "ready": True, "category": "X" * 100},
+        }
+        items = public.list_workflows()
+        self.assertEqual([i["category"] for i in items], ["Autres", "Cartes et territoire", "X" * 40])
+        self.assertEqual([i["filename"] for i in items], ["hello-world.yaml", "carte-lieu.yaml", "troisieme.yaml"])
+
+
+@unittest.skipUnless(HAVE_FASTAPI, "fastapi et httpx requis")
 class PolicyTests(unittest.TestCase):
     def test_lists_only_public_and_ready_workflows(self):
         app, public = make_public()

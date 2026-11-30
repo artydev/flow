@@ -340,6 +340,18 @@ class EpargneTests(unittest.TestCase):
         self.assertEqual(len(public_event_for(out)), 1)
 
 
+class CategoryDeclaredTests(unittest.TestCase):
+    PUBLICS = ["carte-lieu", "commune-code-postal", "recherche-entreprise", "risques-adresse", "carburant-moins-cher",
+               "calcul-tva", "mensualite-pret", "epargne-interets-composes"]
+
+    def test_every_public_workflow_declares_a_short_category(self):
+        for name in self.PUBLICS:
+            spec = yaml.safe_load((ROOT / "workflows" / (name + ".yaml")).read_text(encoding="utf-8"))
+            category = spec.get("category")
+            self.assertIsInstance(category, str, name)
+            self.assertTrue(0 < len(category) <= 40, name)
+
+
 class CleanResultTests(unittest.TestCase):
     def test_bounds_and_types(self):
         data = pa.clean_result(json.dumps({"title": "T" * 500, "rows": [["a", "b"]] * 100 + [["seul"], "x"],

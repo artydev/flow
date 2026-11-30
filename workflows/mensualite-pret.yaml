@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=../csflow.schema.json
 name: "Mensualité d'un prêt"
+category: Argent et calculs
 description: >-
   Calcule la mensualité d'un prêt à taux fixe, le coût total des intérêts et le montant total remboursé,
   à partir du capital emprunté, du taux annuel et de la durée. Calcul local, sans service externe,
