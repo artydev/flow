@@ -87,13 +87,12 @@ L'assistant et les lancements de workflows ne s'exécutent pas en même temps.
 | `Portal.recorder(nom, inputs)` | transforme les événements du moteur en un enregistrement (`runs.jsonl`, 200 lancements au plus, secrets masqués) |
 | `Portal.runs()` / `get_run(id)` | historique, du plus récent au plus ancien |
 
-### Retoucher des images (serveur MCP « images »)
+Les prérequis d'une carte sont déduits des étapes `mcp_tools` / `mcp_call` : serveur absent de `mcp.json`, ou variable
+`${VAR}` de ce serveur non définie dans l'environnement. Les clés ne sont jamais lues ni affichées, seulement leur présence.
 
-Le workflow `workflows/image-edit.yaml` appelle le serveur MCP **images** ([editimage](https://github.com/artydev/editimage), dossier `ImageMcp`, SkiaSharp) : redimensionnement web, miniature, noir et blanc, sépia, peinture à l'huile, ou une chaîne de filtres JSON (`preset: custom`). Le résultat est écrit dans `output/<run_id>/` et ouvert dans le visionneur par défaut.
-Installation : compilez `ImageMcp` (`dotnet build ImageMcp -c Release`), copiez `mcp.images.example` en `mcp.json` (ou fusionnez le bloc `images`) en réglant le chemin de l'exécutable `image-mcp`. Les mêmes outils (`image_info`, `edit_image`, `convert_image`) sont alors aussi disponibles pour CSAgent via `--mcp-config mcp.json`.
-Si `IMAGE_MCP_ROOT` est défini dans `mcp.json`, il doit couvrir vos images **et** le dossier `output` de FlowPortal.
+### Retoucher des images (éditeur Pillow)
 
-Avec le serveur HTTP (`api.py`), ne mettez **pas** `image-edit.yaml` dans `FLOWPORTAL_PUBLIC_WORKFLOWS` : le workflow lit et écrit des fichiers du serveur choisis par celui qui le lance. Réservez-le au jeton, et fixez `IMAGE_MCP_ROOT` sur un dossier dédié. Dans un conteneur, publiez le serveur sans dépendance : `dotnet publish ImageMcp -c Release -r linux-x64 --self-contained` puis pointez `command` sur l'exécutable `image-mcp` obtenu.
+Deux workflows ouvrent le même éditeur d'images, propulsé par Pillow : `image-editor.yaml` pour vous (en local) et `image-editor-public.yaml` pour les visiteurs de l'accès public.
 
 #### Éditeur d'images dans le navigateur, propulsé par Pillow (`image-editor.yaml`)
 
@@ -109,33 +108,21 @@ Le workflow ouvre un petit éditeur (`tools/pillow_editor.py`) dans le navigateu
 
 Le visiteur envoie une image et reçoit un lien « Ouvrir l'éditeur » : la même page d'édition que `image-editor.yaml` (effets, réglages, flou, rotation, miroir, recadrage, redimensionnement, historique, téléchargement), servie par FastAPI et propulsée par Pillow. Il n'y a ni « Enregistrer » ni « Quitter » : le visiteur télécharge son résultat.
 
-- **Session** : après l'envoi (mêmes contrôles que ci-dessus : image validée, orientée, réduite, ré-encodée), le workflow copie l'image sous un identifiant aléatoire dans `tmp/public/editor/` et donne le lien `/api/public/editor/<id>/`. Qui a le lien a l'éditeur ; sans lui, rien n'est atteignable (identifiant de 22 caractères tirés au hasard, refusé s'il n'a pas cette forme).
+Comment ça reste sûr : le visiteur n'envoie jamais un chemin. Son fichier est ouvert avec Pillow, orienté d'après l'EXIF, réduit (plus grand côté 1280 px) puis ré-encodé ; un fichier qui n'est pas une vraie image est refusé. Il reçoit un identifiant aléatoire, et le workflow ne retrouve le fichier que par cet identifiant, dans un dossier fixe. L'envoi n'est accepté que lorsque le workflow le demande (étape `user_input` avec `upload: image`), une seule fois par question, et seulement avec le jeton du lancement en cours ; pendant ce temps la réponse texte est refusée. Les effets sont une liste fixe. Les envois, les résultats et les dossiers des lancements échoués sont supprimés après 15 minutes.
+
+- **Session** : après l'envoi, le workflow copie l'image sous un identifiant aléatoire dans `tmp/public/editor/` et donne le lien `/api/public/editor/<id>/`. Qui a le lien a l'éditeur ; sans lui, rien n'est atteignable (identifiant de 22 caractères tirés au hasard, refusé s'il n'a pas cette forme).
 - **Retouches non destructives** : le navigateur garde la liste des opérations (JSON, 100 Ko au plus, 60 opérations au plus) et le serveur les rejoue sur l'image à chaque aperçu ou export ; rien n'est modifié sur place.
 - **Limites** : la session expire après 30 minutes sans activité (chaque aperçu la prolonge) ; deux retouches au plus à la fois (sinon « Serveur occupé », code 503) ; image résultante bornée à 12 millions de pixels ; la page est servie avec une politique de sécurité stricte (pas de ressource externe, pas d'affichage dans un cadre).
 - **Mise en place** : `FLOWPORTAL_PUBLIC_BASE_URL` (https) et `image-editor-public.yaml` dans `FLOWPORTAL_PUBLIC_WORKFLOWS`. Variables facultatives : `FLOWPORTAL_PUBLIC_EDITOR_TTL` (1800 s) et `FLOWPORTAL_PUBLIC_EDITOR_MAX_PIXELS` (12 000 000).
+- **Réglages de l'envoi** :
+
+  | Variable | Rôle (défaut) |
+  |---|---|
+  | `FLOWPORTAL_PUBLIC_IMAGE_MAX_BYTES` | taille maximale d'un envoi (5 000 000) |
+  | `FLOWPORTAL_PUBLIC_IMAGE_MAX_SIDE` | plus grand côté après réduction, en pixels (1280) : borne aussi la mémoire utilisée |
+  | `FLOWPORTAL_PUBLIC_IMAGE_TTL` | durée de conservation des envois et résultats, en secondes (900) |
+
 - Le code d'édition est dans `image_editor_core.py`, partagé avec l'éditeur local (`tools/pillow_editor.py`). Tests : `python -m unittest tests.test_public_images tests.test_pillow_editor`.
-
-#### Retouche d'images pour les visiteurs publics (`image-edit-public.yaml`)
-
-Le visiteur choisit un effet (noir et blanc, sépia, peinture, vignette ou web), envoie une image et reçoit un lien vers le résultat. La retouche est faite par Pillow, dans le portail FastAPI : aucun serveur MCP, aucune clé, rien d'autre à déployer.
-
-Comment ça reste sûr : le visiteur n'envoie jamais un chemin. Son fichier est ouvert avec Pillow, orienté d'après l'EXIF, réduit (plus grand côté 1280 px) puis ré-encodé ; un fichier qui n'est pas une vraie image est refusé. Il reçoit un identifiant aléatoire, et le workflow ne retrouve le fichier que par cet identifiant, dans un dossier fixe. L'envoi n'est accepté que lorsque le workflow le demande (étape `user_input` avec `upload: image`), une seule fois par question, et seulement avec le jeton du lancement en cours ; pendant ce temps la réponse texte est refusée. Les effets sont une liste fixe. Les envois, les résultats et les dossiers des lancements échoués sont supprimés après 15 minutes.
-
-Mise en place (par exemple sur Render) :
-
-1. Définissez `FLOWPORTAL_PUBLIC_BASE_URL` (adresse https du portail) ; à défaut le workflow utilise `RENDER_EXTERNAL_URL`, que Render définit lui-même (à vérifier sur votre service).
-2. Ajoutez `image-edit-public.yaml` à `FLOWPORTAL_PUBLIC_WORKFLOWS`. Pillow est dans `requirements.txt`.
-
-| Variable | Rôle (défaut) |
-|---|---|
-| `FLOWPORTAL_PUBLIC_IMAGE_MAX_BYTES` | taille maximale d'un envoi (5 000 000) |
-| `FLOWPORTAL_PUBLIC_IMAGE_MAX_SIDE` | plus grand côté après réduction, en pixels (1280) : borne aussi la mémoire utilisée |
-| `FLOWPORTAL_PUBLIC_IMAGE_TTL` | durée de conservation des envois et résultats, en secondes (900) |
-
-Limites : un effet inconnu ou une erreur de retouche donne au visiteur le message général « Le lancement a échoué » (jamais de détail interne) ; un fichier refusé (format, taille) s'affiche sous le sélecteur et laisse en choisir un autre. Les limites habituelles du mode public s'appliquent (un lancement à la fois, 10 par heure et par adresse IP, 120 s). Tests : `python -m unittest tests.test_public_images`.
-
-Les prérequis d'une carte sont déduits des étapes `mcp_tools` / `mcp_call` : serveur absent de `mcp.json`, ou variable
-`${VAR}` de ce serveur non définie dans l'environnement. Les clés ne sont jamais lues ni affichées, seulement leur présence.
 
 ---
 
