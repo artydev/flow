@@ -41,6 +41,14 @@
   .pf-result strong { color: var(--ok); }
   a.open-map { display: inline-block; text-decoration: none; padding: 10px 18px; border-radius: 9px; font-weight: 600;
                background: var(--accent); color: var(--accent-ink); }
+  .pf-card { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 12px;
+             border: 1px solid var(--line); background: var(--bg); }
+  .pf-card h4 { margin: 0; font-size: 16px; }
+  .pf-card dl { margin: 0; display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 6px 16px; }
+  .pf-card dt { color: var(--mute); }
+  .pf-card dd { margin: 0; overflow-wrap: anywhere; }
+  .pf-card .pf-note { color: var(--mute); font-size: 13px; margin: 0; }
+  @media (max-width: 480px) { .pf-card dl { grid-template-columns: 1fr; gap: 0; } .pf-card dd { margin-bottom: 8px; } }
   a.open-map:hover { filter: brightness(1.08); }
   .pf-error { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--bad); color: var(--bad); }
   #status { margin-top: 16px; text-align: center; }
@@ -135,7 +143,7 @@
     var row = el("div", "pf-row");
     var input = el("input"); input.id = "ask-text"; input.type = "text"; input.maxLength = 200;
     input.autocomplete = "off"; input.required = true; input.value = value || "";
-    var ok = el("button", "button-primary", "Afficher la carte"); ok.type = "submit";
+    var ok = el("button", "button-primary", "Valider"); ok.type = "submit";
     var cancel = el("button", "button-secondary", "Annuler"); cancel.type = "button";
     row.appendChild(input); row.appendChild(ok); row.appendChild(cancel);
     form.appendChild(label); form.appendChild(row);
@@ -143,7 +151,7 @@
       submitted.preventDefault();
       var text = input.value.trim();
       if (!text || !token) return;
-      busy("Recherche du lieu…");
+      busy("Recherche en cours…");
       post("/api/public/input", { token: token, text: text }).then(function (data) {
         if (!data.ok) { reset(); failure(data.error || "Réponse refusée."); }
       });
@@ -168,6 +176,24 @@
     panel(box);
   }
 
+  function showCard(event) {                    // résultat texte : tout passe par textContent, jamais innerHTML
+    var card = el("div", "pf-card");
+    if (event.title) card.appendChild(el("h4", "", event.title));
+    if (event.rows && event.rows.length) {
+      var list = el("dl");
+      event.rows.forEach(function (row) { list.appendChild(el("dt", "", row[0])); list.appendChild(el("dd", "", row[1])); });
+      card.appendChild(list);
+    }
+    if (event.note) card.appendChild(el("p", "pf-note", event.note));
+    if (event.link && /^https:\/\//i.test(event.link.url || "")) {
+      var link = el("a", "open-map", (event.link.label || "Ouvrir") + " ↗");
+      link.href = event.link.url; link.target = "_blank"; link.rel = "noopener";
+      link.style.alignSelf = "flex-start";
+      card.appendChild(link);
+    }
+    panel(card);
+  }
+
   function onEvent(event) {
     if (event.type === "input") {
       showForm(event.prompt, event.default);
@@ -175,6 +201,8 @@
       var opened = window.open(event.url, "_blank");
       if (opened) opened.opener = null;
       showResult(event.url);
+    } else if (event.type === "result") {
+      showCard(event);
     } else if (event.type === "done") {
       reset();
     } else if (event.type === "error") {
@@ -217,7 +245,8 @@
       var card = el("div", "workflow-card");
       var head = el("div", "pf-head");
       var icon = el("span", "pf-icon"); icon.innerHTML = PIN;          // SVG constant, aucun texte externe
-      head.appendChild(icon); head.appendChild(el("h3", "", item.title));
+      var title = String(item.title || ""); title = title.charAt(0).toUpperCase() + title.slice(1);
+      head.appendChild(icon); head.appendChild(el("h3", "", title));
       var footer = el("div", "card-footer");
       var button = el("button", "button-primary launch", "Lancer"); button.type = "button";
       button.addEventListener("click", function () { start(item, card); });

@@ -1,0 +1,203 @@
+"""Les trois workflows publics (code postal, entreprise, risques d'une adresse), sans réseau.
+
+Le code Python de l'étape « resultat » est extrait du YAML et exécuté avec un faux urllib : on vérifie la ligne
+FLOWPORTAL_RESULT produite, puis que PublicAccess la transmet au visiteur sous forme d'événement « result ».
+Les réponses simulées reprennent la structure réelle de Géorisques et du géocodeur de l'IGN (relevées en ligne) ;
+celles de l'API Géo et de Recherche d'entreprises suivent leur documentation, sans appel réel ici.
+"""
+
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+import urllib.request
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import fp_eel                                  # noqa: E402
+import public_access as pa                     # noqa: E402
+
+
+class FakeResponse(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def run_step(workflow: str, saisie_file: str, saisie: str, responses: dict) -> str:
+    """Exécute l'étape « resultat » ; `responses` : morceau d'URL → objet JSON (ou Exception). Renvoie stdout."""
+    spec = yaml.safe_load((ROOT / "workflows" / workflow).read_text(encoding="utf-8"))
+    step = next(s for s in spec["steps"] if s["id"] == "resultat")
+    code = step["code"].replace("{{run_id}}", "t")
+    calls = []
+
+    def fake_urlopen(request, timeout=None):
+        url = request.full_url if hasattr(request, "full_url") else str(request)
+        calls.append(url)
+        for fragment, payload in responses.items():
+            if fragment in url:
+                if isinstance(payload, Exception):
+                    raise payload
+                return FakeResponse(json.dumps(payload).encode("utf-8"))
+        raise AssertionError("appel réseau inattendu : " + url)
+
+    old_cwd, real = os.getcwd(), urllib.request.urlopen
+    out = io.StringIO()
+    with tempfile.TemporaryDirectory() as tmp:
+        os.chdir(tmp)
+        try:
+            Path("output/t").mkdir(parents=True)
+            Path("output/t", saisie_file).write_text(saisie, encoding="utf-8")
+            urllib.request.urlopen = fake_urlopen
+            with contextlib.redirect_stdout(out):
+                try:
+                    exec(compile(code, "<workflow>", "exec"), {"__name__": "__main__"})
+                except SystemExit:
+                    pass
+        finally:
+            urllib.request.urlopen = real
+            os.chdir(old_cwd)
+    run_step.calls = calls
+    return out.getvalue()
+
+
+def result_of(stdout: str) -> dict:
+    found = pa.RESULT_MARKER.search(stdout)
+    assert found, "aucune ligne FLOWPORTAL_RESULT dans : " + stdout
+    return json.loads(found.group(1))
+
+
+class FakeApp:
+    class PORTAL:
+        pass
+
+    def __init__(self):
+        self._run_busy = type("E", (), {"is_set": lambda s: False, "set": lambda s: None, "clear": lambda s: None})()
+
+    def portal_run(self, filename, inputs=None):
+        return {"ok": True}
+
+    def portal_stop(self):
+        return {"ok": True}
+
+
+def public_event_for(stdout: str):
+    public = pa.PublicAccess(FakeApp(), fp_eel.EventHub(), ["x.yaml"], abandon_seconds=60)
+    token = public.start("1.1.1.1", "x.yaml")["token"]
+    public.on_engine_event({"type": "step_done", "output": stdout})
+    events = [json.loads(data) for _, data in public.hub._buffer]
+    public._finish(token, {"type": "done"})
+    return [e for e in events if e.get("type") == "result"]
+
+
+class CommuneTests(unittest.TestCase):
+    def test_postal_code_lists_the_communes(self):
+        lyon = [{"nom": "Lyon", "code": "69123", "population": 519127,
+                 "departement": {"code": "69", "nom": "Rhône"}, "region": {"code": "84", "nom": "Auvergne-Rhône-Alpes"}}]
+        out = run_step("commune-code-postal.yaml", "code_postal.txt", "69001", {"geo.api.gouv.fr": lyon})
+        data = result_of(out)
+        self.assertEqual(data["rows"][0][0], "Lyon")
+        self.assertIn("519 127 habitants", data["rows"][0][1])
+        self.assertIn("Rhône (69)", data["rows"][0][1])
+        self.assertIn("codePostal=69001", run_step.calls[0])
+        self.assertEqual(len(public_event_for(out)), 1)
+
+    def test_invalid_input_never_reaches_the_network(self):
+        out = run_step("commune-code-postal.yaml", "code_postal.txt", "69001; rm -rf /", {})
+        self.assertEqual(result_of(out)["title"], "Code postal invalide")
+        self.assertEqual(run_step.calls, [])
+
+    def test_unknown_postal_code_and_network_error_are_friendly(self):
+        self.assertIn("Aucune commune", result_of(run_step("commune-code-postal.yaml", "code_postal.txt", "00000", {"geo.api": []}))["note"])
+        out = run_step("commune-code-postal.yaml", "code_postal.txt", "69001", {"geo.api": OSError("boom")})
+        self.assertEqual(result_of(out)["title"], "Service momentanément indisponible")
+        self.assertNotIn("boom", out)
+
+
+class EntrepriseTests(unittest.TestCase):
+    SAMPLE = {"results": [{"siren": "123456789", "nom_complet": "EXEMPLE SAS", "etat_administratif": "A",
+                           "date_creation": "2001-02-03", "siege": {"adresse": "1 RUE DU TEST 75001 PARIS"}}]}
+
+    def test_company_result_and_official_link(self):
+        out = run_step("recherche-entreprise.yaml", "entreprise.txt", "Exemple", {"recherche-entreprises.api.gouv.fr": self.SAMPLE})
+        data = result_of(out)
+        self.assertEqual(data["rows"][0][0], "EXEMPLE SAS")
+        self.assertIn("SIREN 123456789", data["rows"][0][1])
+        self.assertIn("en activité", data["rows"][0][1])
+        self.assertEqual(data["link"]["url"], "https://annuaire-entreprises.data.gouv.fr/entreprise/123456789")
+        self.assertEqual(len(public_event_for(out)), 1)
+
+    def test_query_is_url_encoded(self):
+        run_step("recherche-entreprises.yaml".replace("entreprises", "entreprise"), "entreprise.txt", "a&b=c d",
+                 {"recherche-entreprises.api.gouv.fr": {"results": []}})
+        self.assertIn("q=a%26b%3Dc+d", run_step.calls[0])
+
+    def test_no_result_and_bad_siren_link_are_handled(self):
+        out = run_step("recherche-entreprise.yaml", "entreprise.txt", "zzzz", {"recherche-entreprises": {"results": []}})
+        self.assertEqual(result_of(out)["title"], "Aucune entreprise trouvée")
+        odd = {"results": [{"siren": "../evil", "nom_complet": "X"}]}
+        data = result_of(run_step("recherche-entreprise.yaml", "entreprise.txt", "x y", {"recherche-entreprises": odd}))
+        self.assertNotIn("link", data)
+
+
+class RisquesTests(unittest.TestCase):
+    GEO = {"features": [{"geometry": {"type": "Point", "coordinates": [4.835705, 45.763985]},
+                         "properties": {"label": "18bis Rue de la République 69002 Lyon"}}]}
+    RISQUES = {"url": "https://www.georisques.gouv.fr/mes-risques/rapport2?x=1",
+               "risquesNaturels": {
+                   "inondation": {"present": True, "libelle": "Inondation", "libelleStatutAdresse": "Risque Existant",
+                                  "libelleStatutCommune": "Risque Existant"},
+                   "avalanche": {"present": False, "libelle": "Avalanche", "libelleStatutAdresse": None}},
+               "risquesTechnologiques": {
+                   "icpe": {"present": True, "libelle": "ICPE", "libelleStatutAdresse": "Risque non Concerne",
+                            "libelleStatutCommune": "Risque Concerne"}}}
+
+    def test_only_present_risks_are_listed_and_coordinates_are_chained(self):
+        out = run_step("risques-adresse.yaml", "adresse.txt", "18 rue de la République Lyon",
+                       {"data.geopf.fr": self.GEO, "georisques.gouv.fr": self.RISQUES})
+        data = result_of(out)
+        self.assertEqual([r[0] for r in data["rows"]], ["Inondation", "ICPE"])
+        self.assertEqual(data["rows"][0][1], "Existant")
+        self.assertIn("latlon=4.835705%2C45.763985", run_step.calls[1])      # longitude puis latitude
+        self.assertTrue(data["link"]["url"].startswith("https://www.georisques.gouv.fr/"))
+        self.assertIn("errial.georisques.gouv.fr", data["note"])
+        self.assertEqual(len(public_event_for(out)), 1)
+
+    def test_foreign_report_link_is_dropped_and_unknown_address_handled(self):
+        evil = dict(self.RISQUES, url="https://evil.example/phish")
+        data = result_of(run_step("risques-adresse.yaml", "adresse.txt", "Lyon", {"data.geopf.fr": self.GEO, "georisques": evil}))
+        self.assertNotIn("link", data)
+        out = run_step("risques-adresse.yaml", "adresse.txt", "zzzzzz", {"data.geopf.fr": {"features": []}})
+        self.assertEqual(result_of(out)["title"], "Adresse introuvable")
+
+
+class CleanResultTests(unittest.TestCase):
+    def test_bounds_and_types(self):
+        data = pa.clean_result(json.dumps({"title": "T" * 500, "rows": [["a", "b"]] * 100 + [["seul"], "x"],
+                                           "note": "n" * 999}))
+        self.assertEqual(len(data["title"]), 160)
+        self.assertEqual(len(data["rows"]), pa.MAX_ROWS)
+        self.assertEqual(len(data["note"]), 300)
+
+    def test_only_https_links_and_no_html_interpretation_needed(self):
+        for bad in ("http://x.example", "javascript:alert(1)", "data:text/html,x", "//x.example", ""):
+            self.assertNotIn("link", pa.clean_result(json.dumps({"title": "t", "link": {"url": bad}})))
+        good = pa.clean_result(json.dumps({"title": "t", "link": {"label": "Ok", "url": "https://x.example/a"}}))
+        self.assertEqual(good["link"]["url"], "https://x.example/a")
+
+    def test_garbage_is_refused(self):
+        for raw in ("not json", "[]", "123", "{}", json.dumps({"rows": "pas une liste"})):
+            self.assertIsNone(pa.clean_result(raw))
+
+
+if __name__ == "__main__":
+    unittest.main()

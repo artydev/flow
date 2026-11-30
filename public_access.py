@@ -2,7 +2,7 @@
 
 Sur un portail hébergé, les visiteurs sans jeton peuvent seulement :
   - voir la liste des workflows déclarés publics (FLOWPORTAL_PUBLIC_WORKFLOWS) ;
-  - en lancer un, répondre à sa question (étape user_input) et recevoir le lien de la carte à ouvrir.
+  - en lancer un, répondre à sa question (étape user_input) et recevoir le lien à ouvrir ou un court résultat.
 
 Ils n'ont accès ni à l'éditeur, ni à l'historique, ni aux fichiers, ni aux événements du moteur : ils ne
 reçoivent qu'une version filtrée de leur propre lancement (publiée sur un second EventHub, avec un jeton
@@ -13,6 +13,7 @@ workflows exigeant une validation humaine arrêtés.
 
 from __future__ import annotations
 
+import json
 import re
 import secrets
 import threading
@@ -20,8 +21,34 @@ import time
 from collections import defaultdict, deque
 
 OPEN_MARKER = re.compile(r"^FLOWPORTAL_OPEN=(https://\S+)\s*$", re.M)
+# Résultat à afficher : une ligne JSON {"title":…, "rows":[[libellé, valeur],…], "note":…, "link":{"label":…, "url":https}}.
+RESULT_MARKER = re.compile(r"^FLOWPORTAL_RESULT=(\{.*\})\s*$", re.M)
 MAX_ANSWER = 200
 WINDOW_SECONDS = 3600
+MAX_ROWS = 30
+
+
+def _text(value, limit: int) -> str:
+    return " ".join(str(value if value is not None else "").split())[:limit]
+
+
+def clean_result(raw: str):
+    """Résultat d'un workflow → forme sûre et bornée pour le public (texte seul, lien https seul), ou None."""
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    rows = []
+    for row in (data.get("rows") if isinstance(data.get("rows"), list) else [])[:MAX_ROWS]:
+        if isinstance(row, (list, tuple)) and len(row) == 2:
+            rows.append([_text(row[0], 80), _text(row[1], 300)])
+    out = {"title": _text(data.get("title"), 160), "rows": rows, "note": _text(data.get("note"), 300)}
+    link = data.get("link")
+    if isinstance(link, dict) and re.match(r"^https://\S{1,500}$", str(link.get("url") or "")):
+        out["link"] = {"label": _text(link.get("label") or "Ouvrir", 60), "url": str(link["url"])}
+    return out if (out["title"] or rows or out["note"] or "link" in out) else None
 
 
 class PublicAccess:
@@ -156,6 +183,10 @@ class PublicAccess:
             found = OPEN_MARKER.search(event["output"])
             if found:
                 self.hub.publish({"token": token, "type": "open", "url": found.group(1)})
+            shown = RESULT_MARKER.search(event["output"])
+            clean = clean_result(shown.group(1)) if shown else None
+            if clean:
+                self.hub.publish({"token": token, "type": "result", **clean})
         elif kind == "workflow_done":
             self._finish(token, {"type": "done"})
         elif kind in ("workflow_error", "workflow_cancelled"):
