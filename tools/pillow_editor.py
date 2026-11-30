@@ -1,12 +1,15 @@
 """tools/pillow_editor.py — petit éditeur d'images dans le navigateur, propulsé par Pillow.
 
-    python tools/pillow_editor.py <image> [--out DOSSIER] [--port N] [--no-browser] [--idle MIN]
+    python tools/pillow_editor.py <image> [--out DOSSIER] [--port N] [--no-browser] [--idle MIN] [--detach]
 
 Le serveur écoute uniquement sur 127.0.0.1. L'image à ouvrir est donnée en ligne de commande : le navigateur
 ne peut jamais désigner un autre fichier. Les retouches sont non destructives : le navigateur garde la liste
 des opérations, le serveur les rejoue sur l'original (un aperçu réduit pendant l'édition, la pleine taille
 pour l'export). « Enregistrer » écrit dans le dossier --out uniquement (nom assaini). Le serveur s'arrête
 tout seul après --idle minutes sans requête, ou quand on clique sur « Quitter ».
+
+Avec --detach, l'éditeur démarre en arrière-plan et la commande se termine aussitôt en affichant l'adresse :
+c'est ce que fait le workflow image-editor.yaml, pour ne pas occuper l'unique lancement du portail.
 """
 import argparse
 import io
@@ -129,6 +132,47 @@ def make_handler(ed: Editor, port_box: list):
     return H
 
 
+def detach(argv: list, ready_file: str | None) -> int:
+    """Relance l'éditeur en arrière-plan (sans --detach), attend qu'il soit prêt, affiche l'adresse et rend la main."""
+    import subprocess
+    import tempfile
+
+    ready = Path(ready_file) if ready_file else Path(tempfile.mkdtemp(prefix="pillow_editor_")) / "url.txt"
+    ready.parent.mkdir(parents=True, exist_ok=True)
+    ready.unlink(missing_ok=True)
+    log = ready.with_name(ready.name + ".log")
+    args = [a for a in argv if a != "--detach"]
+    if not ready_file:
+        args += ["--ready-file", str(ready)]
+    frozen = bool(getattr(sys, "frozen", False)) or "__compiled__" in globals()
+    cmd = [sys.executable] + (["--csflow-python"] if frozen else []) + [os.path.abspath(__file__)] + args
+    extra = {}
+    if sys.platform == "win32":
+        extra["creationflags"] = (getattr(subprocess, "DETACHED_PROCESS", 8) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 512)
+                                  | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
+    else:
+        extra["start_new_session"] = True
+    with open(log, "wb") as sink:        # ni tube ni console hérités : le nœud du workflow ne doit pas attendre ce processus
+        child = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=sink, stderr=sink, close_fds=True, **extra)
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        if ready.is_file() and ready.read_text(encoding="utf-8").strip():
+            print(f"Éditeur ouvert sur {ready.read_text(encoding='utf-8').strip()}  "
+                  "(« Quitter l'éditeur » dans la page l'arrête ; arrêt automatique après inactivité)", flush=True)
+            return 0
+        if child.poll() is not None:
+            break
+        time.sleep(0.1)
+    try:
+        detail = log.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        detail = ""
+    print(detail or "L'éditeur n'a pas démarré.", file=sys.stderr)
+    if child.poll() is None:
+        child.kill()
+    return child.returncode if child.returncode else 2
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Éditeur d'images (Pillow) dans le navigateur")
     ap.add_argument("image")
@@ -137,7 +181,11 @@ def main(argv=None) -> int:
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--idle", type=float, default=30, help="minutes sans requête avant arrêt (défaut 30)")
     ap.add_argument("--ready-file", help="fichier où écrire l'adresse une fois prêt")
-    a = ap.parse_args(argv)
+    ap.add_argument("--detach", action="store_true", help="démarre en arrière-plan et rend la main dès que l'éditeur est prêt")
+    raw = list(sys.argv[1:] if argv is None else argv)
+    a = ap.parse_args(raw)
+    if a.detach:
+        return detach(raw, a.ready_file)
     path = Path(a.image.strip().strip('"')).expanduser()
     if not path.is_file():
         print(f"Image introuvable : {path}", file=sys.stderr)

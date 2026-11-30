@@ -3,8 +3,10 @@ name: image-editor
 category: Images
 description: >-
   Ouvre un éditeur d'images dans le navigateur, propulsé par Pillow (noir et blanc, sépia, réglages, flou,
-  rotation, miroir, recadrage, redimensionnement, historique, export JPEG/PNG/WebP). Le workflow reste actif
-  tant que l'éditeur est ouvert : cliquez sur « Quitter l'éditeur » (ou annulez l'exécution) pour le fermer.
+  rotation, miroir, recadrage, redimensionnement, historique, export JPEG/PNG/WebP). L'éditeur tourne en
+  arrière-plan : le workflow se termine aussitôt (le portail reste libre pour d'autres lancements) et affiche
+  l'adresse de l'éditeur. Cliquez sur « Quitter l'éditeur » pour le fermer ; il s'arrête aussi tout seul
+  après `idle_minutes` minutes sans activité.
   Usage local uniquement (le serveur n'écoute que sur 127.0.0.1) : ne pas publier ce workflow en accès public.
   Prérequis : Pillow (pip install pillow).
 
@@ -25,11 +27,11 @@ steps:
 
   - id: editeur
     type: python
-    description: "Éditeur d'images (Pillow) : actif jusqu'à « Quitter »"
+    description: "Démarrage de l'éditeur d'images (Pillow) en arrière-plan"
     script: tools/pillow_editor.py
-    args: ["{{image}}{{saisie.output}}", "--out", "{{out_dir}}", "--idle", "{{idle_minutes}}", "--ready-file", "tmp/image-editor/{{run_id}}/url.txt"]
-    timeout: 7200
+    args: ["{{image}}{{saisie.output}}", "--out", "{{out_dir}}", "--idle", "{{idle_minutes}}", "--ready-file", "tmp/image-editor/{{run_id}}/url.txt", "--detach"]
+    timeout: 60
 
   - id: fin
     type: end
-    message: "Éditeur fermé. Les images enregistrées sont dans {{out_dir}}."
+    message: "{{editeur.output}} Les images enregistrées vont dans {{out_dir}}."
