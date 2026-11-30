@@ -69,7 +69,7 @@
 <div class="category-bar" id="category-bar" role="group" aria-label="Filtrer par catégorie" hidden></div>
 <div class="workflow-grid" id="list"></div>
 <div id="status" class="hint-text" role="status" aria-live="polite"></div>
-<footer class="pf-foot">Les cartes s'ouvrent dans un nouvel onglet.</footer>
+<footer class="pf-foot">Les cartes s'ouvrent dans un nouvel onglet. Vos dernières saisies sont gardées sur cet appareil uniquement. <a href="#" id="forget">Oublier mes saisies</a></footer>
 </div>
 
 <script>
@@ -140,7 +140,15 @@
     Array.prototype.forEach.call(document.querySelectorAll("#list button.launch"), function (b) { b.disabled = false; });
   }
 
+  // Dernières saisies mémorisées sur l'appareil du visiteur (localStorage), par workflow et par question.
+  // Jamais envoyées au serveur autrement que lors d'un lancement ; peuvent être effacées par le lien « Oublier mes saisies ».
+  var MEMO = "fp-saisies:";
+  function memoKey(prompt) { return MEMO + (active && active.card ? active.card.dataset.file : "") + "|" + (prompt || ""); }
+  function recall(prompt) { try { return localStorage.getItem(memoKey(prompt)) || ""; } catch (error) { return ""; } }
+  function remember(prompt, text) { try { localStorage.setItem(memoKey(prompt), text); } catch (error) { /* stockage indisponible */ } }
+
   function showForm(prompt, value) {
+    value = recall(prompt) || value;
     var form = el("form", "pf-panel");
     var label = el("label", "", prompt || "Votre saisie");
     label.htmlFor = "ask-text";
@@ -155,6 +163,7 @@
       submitted.preventDefault();
       var text = input.value.trim();
       if (!text || !token) return;
+      remember(prompt, text);
       busy("Recherche en cours…");
       post("/api/public/input", { token: token, text: text }).then(function (data) {
         if (!data.ok) { reset(); failure(data.error || "Réponse refusée."); }
@@ -282,6 +291,15 @@
     applyFilter();
   }
 
+  $("forget").addEventListener("click", function (event) {
+    event.preventDefault();
+    try {
+      Object.keys(localStorage).filter(function (k) { return k.indexOf(MEMO) === 0; })
+        .forEach(function (k) { localStorage.removeItem(k); });
+    } catch (error) { /* rien à effacer */ }
+    event.target.textContent = "Saisies oubliées ✓";
+  });
+
   var PIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
 
   fetch("/api/public/workflows").then(function (r) { return r.json(); }).then(function (data) {
@@ -297,6 +315,7 @@
     items.forEach(function (item) {
       var card = el("div", "workflow-card");
       card.dataset.category = item.category || "Autres";
+      card.dataset.file = item.filename;
       var pill = el("span", "category-label", card.dataset.category);
       pill.style.setProperty("--cat-hue", hue(card.dataset.category));
       var head = el("div", "pf-head");
