@@ -161,39 +161,44 @@ class MainTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_workflow_runs_until_quit(self):
+    def test_workflow_ends_at_once_and_the_editor_keeps_running_until_quit(self):
         with tempfile.TemporaryDirectory() as t:
             src = Path(t) / "photo.png"
             sample((50, 30)).save(src)
             engine = WorkflowEngine(str(ROOT / "workflows" / "image-editor.yaml"),
-                                    inputs={"image": str(src), "out_dir": str(Path(t) / "out"), "idle_minutes": "0.5"})   # filet de sécurité si le visiteur échoue
+                                    inputs={"image": str(src), "out_dir": str(Path(t) / "out"), "idle_minutes": "1"})
             started = time.time()
-            found = {}
-
-            def visitor():
-                base = Path(os.getcwd()) / "tmp" / "image-editor"
-                for _ in range(100):
-                    files = [f for f in base.glob("*/url.txt") if f.stat().st_mtime >= started] if base.exists() else []
-                    if files:
-                        found["url"] = files[0].read_text()
-                        break
-                    time.sleep(0.2)
-                else:
-                    return
-                url = found["url"]
+            engine.run()                                   # rend la main : le portail reste libre pour d'autres lancements
+            self.assertLess(time.time() - started, 30)
+            self.assertEqual(engine.ctx["editeur"]["status"], "ok")
+            self.assertIn("http://127.0.0.1:", engine.ctx["fin"]["output"] if "fin" in engine.ctx else engine.ctx["editeur"]["output"])
+            base = Path(os.getcwd()) / "tmp" / "image-editor"
+            files = [f for f in base.glob("*/url.txt") if f.stat().st_mtime >= started]
+            self.assertEqual(len(files), 1, "adresse de l'éditeur absente")
+            url = files[0].read_text().strip()
+            try:
+                self.assertEqual(json.loads(urllib.request.urlopen(url + "info", timeout=10).read())["width"], 50)   # toujours vivant
                 urllib.request.urlopen(urllib.request.Request(url + "save", data=json.dumps(
                     {"ops": [{"op": "sepia"}], "format": "jpg"}).encode(), method="POST"), timeout=10).read()
-                urllib.request.urlopen(urllib.request.Request(url + "quit", data=b"{}", method="POST"), timeout=10).read()
-
-            th = threading.Thread(target=visitor, daemon=True)
-            th.start()
-            try:
-                engine.run()
             finally:
-                th.join(10)
-            self.assertIn("url", found, "l'éditeur ne s'est pas ouvert")
+                urllib.request.urlopen(urllib.request.Request(url + "quit", data=b"{}", method="POST"), timeout=10).read()
             self.assertEqual(len(list((Path(t) / "out").glob("photo_edit_*.jpg"))), 1)
-            self.assertEqual(engine.ctx["editeur"]["status"], "ok")
+            for _ in range(50):                            # « Quitter » arrête vraiment le processus
+                try:
+                    urllib.request.urlopen(url + "info", timeout=1)
+                except OSError:
+                    break
+                time.sleep(0.2)
+            else:
+                self.fail("l'éditeur tourne encore après « Quitter »")
+
+    def test_detach_reports_an_unreadable_image_instead_of_hanging(self):
+        with tempfile.TemporaryDirectory() as t:
+            bad = Path(t) / "x.png"
+            bad.write_text("pas une image")
+            started = time.time()
+            self.assertEqual(pe.main([str(bad), "--no-browser", "--detach", "--ready-file", str(Path(t) / "u.txt")]), 2)
+            self.assertLess(time.time() - started, 15)
 
 
 if __name__ == "__main__":

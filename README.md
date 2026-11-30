@@ -98,8 +98,8 @@ Deux workflows ouvrent le même éditeur d'images, propulsé par Pillow : `image
 
 Le workflow ouvre un petit éditeur (`tools/pillow_editor.py`) dans le navigateur : noir et blanc, sépia, négatif, contours, relief, réglages (luminosité, contraste, saturation, netteté) avec aperçu direct, flou, rotation, miroir, recadrage et redimensionnement en pourcentage, historique annuler/rétablir, export JPEG, PNG ou WebP. Les retouches sont non destructives : l'aperçu travaille sur une copie réduite (1200 px), l'export rejoue les opérations sur l'original en pleine taille.
 
-- Lancement : `image-editor.yaml` avec l'entrée `image` (chemin absolu ; sinon demandé). L'étape reste active tant que l'éditeur est ouvert ; « Quitter l'éditeur » (ou l'annulation de l'exécution, ou 30 minutes d'inactivité) l'arrête. « Enregistrer » écrit dans `out_dir` (défaut `output/`), sans jamais écraser un fichier existant.
-- Sans le workflow : `python tools/pillow_editor.py photo.jpg --out output`.
+- Lancement : `image-editor.yaml` avec l'entrée `image` (chemin absolu ; sinon demandé). L'éditeur démarre en arrière-plan (`--detach`) et le workflow se termine aussitôt en affichant son adresse : le portail, qui n'accepte qu'un lancement à la fois, reste libre pour d'autres workflows. « Quitter l'éditeur » dans la page l'arrête ; il s'arrête aussi tout seul après 30 minutes sans activité (entrée `idle_minutes`). « Enregistrer » écrit dans `out_dir` (défaut `output/`), sans jamais écraser un fichier existant.
+- Sans le workflow : `python tools/pillow_editor.py photo.jpg --out output` (ajoutez `--detach` pour rendre la main aussitôt).
 - Local uniquement : le serveur n'écoute que sur 127.0.0.1, refuse les en-têtes `Host` et `Origin` étrangers, et ne peut ouvrir que l'image donnée au lancement. Ne l'ajoutez pas à `FLOWPORTAL_PUBLIC_WORKFLOWS` (sur Render, le serveur serait sur la machine du serveur, pas chez le visiteur).
 - Prérequis : `pillow` (déjà dans `requirements.txt`). Dans un exécutable compilé, Pillow doit être inclus dans le build.
 - Tests : `python -m unittest tests.test_pillow_editor`.
