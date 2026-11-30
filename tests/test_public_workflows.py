@@ -340,9 +340,59 @@ class EpargneTests(unittest.TestCase):
         self.assertEqual(len(public_event_for(out)), 1)
 
 
+class FeriesTests(unittest.TestCase):
+    def feries(self, annee):
+        return rows_of("jours-feries.yaml", {"annee.txt": annee})
+
+    def test_known_years_including_easter_based_days(self):
+        rows = dict(self.feries("2026")["rows"])
+        self.assertEqual(len(rows), 11)
+        self.assertEqual(rows["Lundi de Pâques"], "lundi 6 avril")          # Pâques 2026 : 5 avril
+        self.assertEqual(rows["Ascension"], "jeudi 14 mai")
+        self.assertEqual(rows["Lundi de Pentecôte"], "lundi 25 mai")
+        self.assertEqual(rows["Jour de l'an"], "jeudi 1er janvier")
+        rows = dict(self.feries("2027")["rows"])
+        self.assertEqual(rows["Lundi de Pâques"], "lundi 29 mars")          # Pâques 2027 : 28 mars
+        self.assertEqual(dict(self.feries("2024")["rows"])["Lundi de Pâques"], "lundi 1er avril")
+
+    def test_bad_years(self):
+        for valeur in ("abc", "1899", "2101", "20 26x", "__import__('os')", ""):
+            data = self.feries(valeur)
+            self.assertEqual(data["rows"], [], valeur)
+            self.assertTrue(data["note"], valeur)
+
+
+class OuvresTests(unittest.TestCase):
+    def compte(self, debut, fin):
+        return rows_of("jours-ouvres.yaml", {"debut.txt": debut, "fin.txt": fin})
+
+    def test_one_week_and_one_holiday(self):
+        data = self.compte("06/04/2026", "10/04/2026")          # lundi de Pâques -> vendredi
+        rows = dict(data["rows"])
+        self.assertEqual(rows["Jours ouvrés (lundi au vendredi)"], "4")
+        self.assertEqual(rows["Jours fériés en semaine"], "1")
+        self.assertEqual(data["title"], "4 jours ouvrés")
+
+    def test_full_year_2026(self):
+        rows = dict(self.compte("01/01/2026", "31/12/2026")["rows"])
+        self.assertEqual(rows["Jours calendaires"], "365")
+        # 261 jours de semaine en 2026, moins 9 fériés en semaine (le 15 août et la Toussaint tombent un week-end)
+        self.assertEqual(rows["Jours fériés en semaine"], "9")
+        self.assertEqual(rows["Jours ouvrés (lundi au vendredi)"], "252")
+
+    def test_same_day_formats_and_errors(self):
+        self.assertEqual(self.compte("2026-11-30", "30/11/2026")["title"], "1 jour ouvré")
+        self.assertEqual(self.compte("25/12/2026", "25/12/2026")["title"], "0 jour ouvré")
+        for debut, fin in (("31/02/2026", "01/03/2026"), ("abc", "01/03/2026"), ("10/03/2026", "01/03/2026"),
+                           ("01/01/1800", "01/03/2026"), ("01/01/1900", "01/01/2100"), ("__import__('os')", "01/01/2026")):
+            data = self.compte(debut, fin)
+            self.assertEqual(data["rows"], [], (debut, fin))
+            self.assertTrue(data["note"], (debut, fin))
+
+
 class CategoryDeclaredTests(unittest.TestCase):
     PUBLICS = ["carte-lieu", "commune-code-postal", "recherche-entreprise", "risques-adresse", "carburant-moins-cher",
-               "calcul-tva", "mensualite-pret", "epargne-interets-composes"]
+               "calcul-tva", "mensualite-pret", "epargne-interets-composes", "jours-feries", "jours-ouvres"]
 
     def test_every_public_workflow_declares_a_short_category(self):
         for name in self.PUBLICS:
