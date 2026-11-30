@@ -1,0 +1,89 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Calcul de la TVA"
+description: >-
+  Passe d'un montant hors taxes (HT) à toutes taxes comprises (TTC), ou l'inverse, aux taux français
+  de TVA : 20 %, 10 %, 5,5 % et 2,1 %. Calcul local, sans service externe, sans clé, sans agent.
+
+steps:
+
+  - id: montant
+    type: user_input
+    description: "Montant"
+    prompt: "Quel montant en euros ? (ex : 1250,50)"
+    default: "100"
+    required: true
+    save_as: output/{{run_id}}/montant.txt
+
+  - id: sens
+    type: user_input
+    description: "Nature du montant"
+    prompt: "Ce montant est-il HT ou TTC ? (écrivez HT ou TTC)"
+    default: "HT"
+    required: true
+    save_as: output/{{run_id}}/sens.txt
+
+  - id: taux
+    type: user_input
+    description: "Taux de TVA"
+    prompt: "Quel taux de TVA ? (20, 10, 5,5 ou 2,1)"
+    default: "20"
+    required: true
+    save_as: output/{{run_id}}/taux.txt
+
+  # Les saisies sont lues dans des fichiers, validées, puis converties en nombres : jamais évaluées comme du code.
+  - id: resultat
+    type: python
+    description: "Calcul HT / TVA / TTC"
+    code: |
+      import json, pathlib, re
+      from decimal import Decimal, ROUND_HALF_UP
+
+      def sortie(titre, lignes, note=""):
+          print("FLOWPORTAL_RESULT=" + json.dumps({"title": titre, "rows": lignes, "note": note}, ensure_ascii=False))
+
+      def lire(nom):
+          return pathlib.Path('output/{{run_id}}/' + nom).read_text(encoding='utf-8').strip()
+
+      def nombre(texte):
+          t = re.sub(r"[\s  €%]", "", texte).replace(",", ".")
+          if not re.fullmatch(r"\d{1,12}(\.\d{1,6})?", t):
+              raise ValueError
+          return Decimal(t)
+
+      def eur(x):
+          return "{:,.2f}".format(x.quantize(Decimal("0.01"), ROUND_HALF_UP)).replace(",", " ").replace(".", ",") + " €"
+
+      try:
+          montant = nombre(lire("montant.txt"))
+      except ValueError:
+          sortie("Montant invalide", [], "Saisissez un nombre positif, par exemple 1250,50.")
+          raise SystemExit(0)
+      sens = re.sub(r"[\s.]", "", lire("sens.txt")).upper()
+      if sens not in ("HT", "TTC"):
+          sortie("Choix invalide", [], "Écrivez HT ou TTC.")
+          raise SystemExit(0)
+      try:
+          taux = nombre(lire("taux.txt"))
+      except ValueError:
+          taux = None
+      if taux not in (Decimal("20"), Decimal("10"), Decimal("5.5"), Decimal("2.1")):
+          sortie("Taux invalide", [], "Les taux de TVA proposés sont 20, 10, 5,5 et 2,1.")
+          raise SystemExit(0)
+
+      coef = 1 + taux / 100
+      if sens == "HT":
+          ht = montant
+          ttc = (ht * coef).quantize(Decimal("0.01"), ROUND_HALF_UP)
+      else:
+          ttc = montant
+          ht = (ttc / coef).quantize(Decimal("0.01"), ROUND_HALF_UP)
+      tva = ttc - ht
+      libelle = str(taux).rstrip("0").rstrip(".").replace(".", ",")
+      sortie("TVA à {} %".format(libelle),
+             [["Montant HT", eur(ht)], ["TVA ({} %)".format(libelle), eur(tva)], ["Montant TTC", eur(ttc)]],
+             "Calcul indicatif, arrondi au centime. Le taux applicable dépend du produit ou du service.")
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Calcul terminé."
