@@ -13,6 +13,7 @@ import os
 import sys
 import tempfile
 import unittest
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -56,7 +57,9 @@ def run_step(workflow: str, saisie_file: str, saisie: str, responses: dict) -> s
         os.chdir(tmp)
         try:
             Path("output/t").mkdir(parents=True)
-            Path("output/t", saisie_file).write_text(saisie, encoding="utf-8")
+            fichiers = saisie_file if isinstance(saisie_file, dict) else {saisie_file: saisie}
+            for nom, texte in fichiers.items():
+                Path("output/t", nom).write_text(texte, encoding="utf-8")
             urllib.request.urlopen = fake_urlopen
             with contextlib.redirect_stdout(out):
                 try:
@@ -178,6 +181,57 @@ class RisquesTests(unittest.TestCase):
         self.assertNotIn("link", data)
         out = run_step("risques-adresse.yaml", "adresse.txt", "zzzzzz", {"data.geopf.fr": {"features": []}})
         self.assertEqual(result_of(out)["title"], "Adresse introuvable")
+
+
+class CarburantTests(unittest.TestCase):
+    GEO = {"features": [{"geometry": {"type": "Point", "coordinates": [4.8357, 45.7640]},
+                         "properties": {"label": "Lyon"}}]}
+    STATIONS = {"results": [
+        {"adresse": "12 RUE DU TEST", "ville": "LYON", "cp": "69003", "geom": {"lon": 4.85, "lat": 45.76},
+         "gazole_prix": 1.659, "gazole_maj": "2026-11-30T07:41:00+00:00"},
+        {"adresse": "AVENUE X", "ville": "VILLEURBANNE", "cp": "69100", "geom": {"lon": 4.88, "lat": 45.77},
+         "gazole_prix": 1.689, "gazole_maj": "2026-11-29T20:00:00+00:00"}]}
+
+    def lancer(self, carburant="Gazole", stations=None):
+        return run_step("carburant-moins-cher.yaml", {"adresse.txt": "Lyon", "carburant.txt": carburant}, None,
+                        {"data.geopf.fr": self.GEO, "data.economie.gouv.fr": stations or self.STATIONS})
+
+    def test_cheapest_stations_sorted_with_distance_and_map_link(self):
+        out = self.lancer()
+        data = result_of(out)
+        self.assertEqual(data["rows"][0][0], "1,659 €/L")
+        self.assertIn("12 Rue Du Test, 69003 Lyon", data["rows"][0][1])
+        self.assertRegex(data["rows"][0][1], r"· \d+\.\d km")
+        self.assertIn("prix du 2026-11-30", data["rows"][0][1])
+        self.assertTrue(data["link"]["url"].startswith("https://www.openstreetmap.org/?mlat=45.76"))
+        self.assertTrue(data["title"].startswith("Gazole"))
+        self.assertEqual(len(public_event_for(out)), 1)
+
+    def test_query_uses_fuel_column_and_radius(self):
+        self.lancer("sp 98")
+        url = urllib.parse.unquote_plus(run_step.calls[1])
+        self.assertIn("sp98_prix is not null", url)
+        self.assertIn("order_by=sp98_prix", url)
+        self.assertIn("within_distance(geom, geom'POINT(4.8357 45.764)', 10km)", url)
+
+    def test_unknown_fuel_is_refused_before_any_request(self):
+        for bad in ("gazole') OR 1=1 --", "kérosène", ""):
+            out = run_step("carburant-moins-cher.yaml", {"adresse.txt": "Lyon", "carburant.txt": bad}, None, {})
+            self.assertEqual(result_of(out)["title"], "Carburant inconnu")
+            self.assertEqual(run_step.calls, [])
+
+    def test_no_station_and_outage(self):
+        self.assertIn("Aucune station", result_of(self.lancer(stations={"results": []}))["note"])
+        out = run_step("carburant-moins-cher.yaml", {"adresse.txt": "Lyon", "carburant.txt": "e10"}, None,
+                       {"data.geopf.fr": self.GEO, "data.economie.gouv.fr": OSError("boom")})
+        self.assertEqual(result_of(out)["title"], "Service momentanément indisponible")
+
+    def test_odd_records_are_skipped(self):
+        odd = {"results": [{"gazole_prix": None}, {"gazole_prix": "abc", "geom": None},
+                           {"adresse": "A", "ville": "B", "cp": "1", "gazole_prix": 1.7}]}
+        data = result_of(self.lancer(stations=odd))
+        self.assertEqual(len(data["rows"]), 1)
+        self.assertNotIn("link", data)
 
 
 class CleanResultTests(unittest.TestCase):
