@@ -31,10 +31,19 @@ steps:
               data["link"] = lien
           print("FLOWPORTAL_RESULT=" + json.dumps(data, ensure_ascii=False))
 
-      def get(url):
+      def get(url, delai=12):
           requete = urllib.request.Request(url, headers={"User-Agent": "FlowPortal/1.0 (+https://github.com/artydev/flow)"})
-          with urllib.request.urlopen(requete, timeout=30) as r:
+          with urllib.request.urlopen(requete, timeout=delai) as r:
               return json.load(r)
+
+      def cause(erreur):                          # courte description, sans détail sensible : code HTTP ou nature de l'erreur
+          code = getattr(erreur, "code", None)
+          return "HTTP {}".format(code) if code else type(erreur).__name__
+
+      # Instances publiques d'Overpass, sans clé : on passe à la suivante si la première est surchargée ou refuse.
+      SERVEURS = ["https://overpass-api.de/api/interpreter",
+                  "https://overpass.private.coffee/api/interpreter",
+                  "https://ovp.dresel.systems/api/interpreter"]
 
       NOTE = ("Données © contributeurs OpenStreetMap (ODbL), via Overpass : elles peuvent être incomplètes ou "
               "périmées, à vérifier sur place.")
@@ -55,12 +64,23 @@ steps:
               raise SystemExit(0)
           lon, lat = float(trouve["geometry"]["coordinates"][0]), float(trouve["geometry"]["coordinates"][1])
           libelle = (trouve.get("properties") or {}).get("label") or adresse
-          requete = '[out:json][timeout:20];nwr["amenity"="charging_station"](around:{},{:.6f},{:.6f});out center tags;'.format(RAYON, lat, lon)
-          donnees = get("https://overpass-api.de/api/interpreter?" + urllib.parse.urlencode({"data": requete}))
       except SystemExit:
           raise
-      except Exception:
-          sortie("Service momentanément indisponible", [], "Le service de cartographie est surchargé ou injoignable. Réessayez dans une minute.")
+      except Exception as erreur:
+          sortie("Service momentanément indisponible", [], "Le service de localisation des adresses ne répond pas ({}). Réessayez dans un instant.".format(cause(erreur)))
+          raise SystemExit(0)
+
+      requete = '[out:json][timeout:20];nwr["amenity"="charging_station"](around:{},{:.6f},{:.6f});out center tags;'.format(RAYON, lat, lon)
+      donnees, echecs = None, []
+      for serveur in SERVEURS:
+          try:
+              donnees = get(serveur + "?" + urllib.parse.urlencode({"data": requete}), delai=25)
+              break
+          except Exception as erreur:
+              echecs.append(cause(erreur))
+      if donnees is None:
+          sortie("Service momentanément indisponible", [],
+                 "Les serveurs de cartographie sont surchargés ou injoignables ({}). Réessayez dans une minute.".format(", ".join(echecs)))
           raise SystemExit(0)
 
       def km(lat2, lon2):
