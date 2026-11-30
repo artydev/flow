@@ -1,0 +1,101 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Épargne à intérêts composés"
+description: >-
+  Simule l'épargne obtenue avec un capital de départ, un versement mensuel, un rendement annuel et une durée :
+  montant final, total versé et intérêts gagnés. Calcul local, sans service externe, sans clé, sans agent.
+  Simulation indicative : hors fiscalité et hors frais.
+
+steps:
+
+  - id: capital
+    type: user_input
+    description: "Capital de départ"
+    prompt: "Quel capital de départ, en euros ? (0 si aucun)"
+    default: "1000"
+    required: true
+    save_as: output/{{run_id}}/capital.txt
+
+  - id: versement
+    type: user_input
+    description: "Versement mensuel"
+    prompt: "Quel versement chaque mois, en euros ? (0 si aucun)"
+    default: "100"
+    required: true
+    save_as: output/{{run_id}}/versement.txt
+
+  - id: taux
+    type: user_input
+    description: "Rendement annuel"
+    prompt: "Quel rendement annuel, en % ? (ex : 3)"
+    default: "3"
+    required: true
+    save_as: output/{{run_id}}/taux.txt
+
+  - id: duree
+    type: user_input
+    description: "Durée"
+    prompt: "Sur combien d'années ? (ex : 10)"
+    default: "10"
+    required: true
+    save_as: output/{{run_id}}/duree.txt
+
+  - id: resultat
+    type: python
+    description: "Simulation de l'épargne"
+    code: |
+      import json, pathlib, re
+
+      def sortie(titre, lignes, note=""):
+          print("FLOWPORTAL_RESULT=" + json.dumps({"title": titre, "rows": lignes, "note": note}, ensure_ascii=False))
+
+      def lire(nom):
+          return pathlib.Path('output/{{run_id}}/' + nom).read_text(encoding='utf-8').strip()
+
+      def nombre(texte):
+          t = re.sub(r"[\s  €%]", "", texte).replace(",", ".")
+          if not re.fullmatch(r"\d{1,12}(\.\d{1,6})?", t):
+              raise ValueError
+          return float(t)
+
+      def eur(x):
+          return "{:,.2f}".format(x).replace(",", " ").replace(".", ",") + " €"
+
+      def simple(x):
+          return str(x).rstrip("0").rstrip(".").replace(".", ",") if "." in str(x) else str(x)
+
+      try:
+          capital, mensuel = nombre(lire("capital.txt")), nombre(lire("versement.txt"))
+          taux, annees = nombre(lire("taux.txt")), nombre(lire("duree.txt"))
+      except ValueError:
+          sortie("Saisie invalide", [], "Saisissez des nombres positifs, par exemple 1000, 100, 3 et 10.")
+          raise SystemExit(0)
+      if capital > 100_000_000 or mensuel > 1_000_000:
+          sortie("Montant hors limites", [], "Les montants saisis sont trop élevés pour cette simulation.")
+          raise SystemExit(0)
+      if capital == 0 and mensuel == 0:
+          sortie("Rien à simuler", [], "Indiquez un capital de départ ou un versement mensuel.")
+          raise SystemExit(0)
+      if not (0 <= taux <= 30):
+          sortie("Rendement hors limites", [], "Le rendement annuel doit être compris entre 0 % et 30 %.")
+          raise SystemExit(0)
+      if not (1 <= annees <= 60):
+          sortie("Durée hors limites", [], "La durée doit être comprise entre 1 et 60 ans.")
+          raise SystemExit(0)
+
+      n = round(annees * 12)
+      i = (1 + taux / 100) ** (1 / 12) - 1                 # taux mensuel équivalent au rendement annuel
+      solde = capital
+      for _ in range(n):                                   # versement en fin de mois, après les intérêts du mois
+          solde = solde * (1 + i) + mensuel
+      verse = capital + mensuel * n
+      sortie("Épargne sur {} ans à {} % par an".format(simple(annees), simple(taux)),
+             [["Montant final", eur(solde)],
+              ["Total versé", eur(verse)],
+              ["Intérêts gagnés", eur(solde - verse)]],
+             "Simulation indicative : rendement annuel constant, intérêts capitalisés chaque mois, versements en fin de mois, "
+             "hors fiscalité et hors frais. Les rendements réels varient.")
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Simulation terminée."

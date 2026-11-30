@@ -1,0 +1,86 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Mensualité d'un prêt"
+description: >-
+  Calcule la mensualité d'un prêt à taux fixe, le coût total des intérêts et le montant total remboursé,
+  à partir du capital emprunté, du taux annuel et de la durée. Calcul local, sans service externe,
+  sans clé, sans agent. Estimation indicative : hors assurance et frais.
+
+steps:
+
+  - id: capital
+    type: user_input
+    description: "Capital emprunté"
+    prompt: "Quel montant empruntez-vous, en euros ? (ex : 200000)"
+    default: "200000"
+    required: true
+    save_as: output/{{run_id}}/capital.txt
+
+  - id: taux
+    type: user_input
+    description: "Taux annuel"
+    prompt: "Quel taux annuel, en % ? (ex : 3,5)"
+    default: "3,5"
+    required: true
+    save_as: output/{{run_id}}/taux.txt
+
+  - id: duree
+    type: user_input
+    description: "Durée"
+    prompt: "Sur combien d'années ? (ex : 20)"
+    default: "20"
+    required: true
+    save_as: output/{{run_id}}/duree.txt
+
+  - id: resultat
+    type: python
+    description: "Calcul de la mensualité"
+    code: |
+      import json, pathlib, re
+
+      def sortie(titre, lignes, note=""):
+          print("FLOWPORTAL_RESULT=" + json.dumps({"title": titre, "rows": lignes, "note": note}, ensure_ascii=False))
+
+      def lire(nom):
+          return pathlib.Path('output/{{run_id}}/' + nom).read_text(encoding='utf-8').strip()
+
+      def nombre(texte):
+          t = re.sub(r"[\s  €%]", "", texte).replace(",", ".")
+          if not re.fullmatch(r"\d{1,12}(\.\d{1,6})?", t):
+              raise ValueError
+          return float(t)
+
+      def eur(x):
+          return "{:,.2f}".format(x).replace(",", " ").replace(".", ",") + " €"
+
+      try:
+          capital, taux, annees = nombre(lire("capital.txt")), nombre(lire("taux.txt")), nombre(lire("duree.txt"))
+      except ValueError:
+          sortie("Saisie invalide", [], "Saisissez des nombres positifs, par exemple 200000, 3,5 et 20.")
+          raise SystemExit(0)
+      if not (100 <= capital <= 100_000_000):
+          sortie("Capital hors limites", [], "Le capital doit être compris entre 100 € et 100 000 000 €.")
+          raise SystemExit(0)
+      if not (0 <= taux <= 30):
+          sortie("Taux hors limites", [], "Le taux annuel doit être compris entre 0 % et 30 %.")
+          raise SystemExit(0)
+      if not (1 <= annees <= 50):
+          sortie("Durée hors limites", [], "La durée doit être comprise entre 1 et 50 ans.")
+          raise SystemExit(0)
+
+      n = round(annees * 12)
+      r = taux / 100 / 12
+      mensualite = capital / n if r == 0 else capital * r / (1 - (1 + r) ** -n)
+      total = mensualite * n
+      sortie("Prêt de {} sur {} ans à {} %".format(eur(capital), str(annees).rstrip("0").rstrip(".").replace(".", ","),
+                                                   str(taux).rstrip("0").rstrip(".").replace(".", ",") or "0"),
+             [["Mensualité", eur(mensualite)],
+              ["Nombre de mensualités", str(n)],
+              ["Coût total des intérêts", eur(total - capital)],
+              ["Total remboursé", eur(total)]],
+             "Estimation indicative pour un taux fixe : hors assurance, frais de dossier et garanties. "
+             "Le taux saisi est un taux nominal annuel, différent du TAEG.")
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Calcul terminé."

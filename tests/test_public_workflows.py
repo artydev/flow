@@ -234,6 +234,112 @@ class CarburantTests(unittest.TestCase):
         self.assertNotIn("link", data)
 
 
+def rows_of(workflow, files):
+    out = run_step(workflow, files, None, {})
+    assert run_step.calls == [], "un calculateur ne doit faire aucun appel réseau"
+    return result_of(out)
+
+
+def montant(texte):
+    """« 1 160,92 € » → 1160.92"""
+    return float(texte.replace("€", "").replace(" ", "").replace(" ", "").replace(",", "."))
+
+
+class TvaTests(unittest.TestCase):
+    def calcul(self, valeur, sens, taux):
+        return rows_of("calcul-tva.yaml", {"montant.txt": valeur, "sens.txt": sens, "taux.txt": taux})
+
+    def test_ht_to_ttc_for_every_rate(self):
+        attendu = {"20": ("20,00 €", "120,00 €"), "10": ("10,00 €", "110,00 €"),
+                   "5,5": ("5,50 €", "105,50 €"), "2,1": ("2,10 €", "102,10 €")}
+        for taux, (tva, ttc) in attendu.items():
+            rows = dict(self.calcul("100", "HT", taux)["rows"])
+            self.assertEqual(rows["Montant HT"], "100,00 €", taux)
+            self.assertIn(tva, [v for k, v in rows.items() if k.startswith("TVA")], taux)
+            self.assertEqual(rows["Montant TTC"], ttc, taux)
+
+    def test_ttc_to_ht_and_totals_add_up(self):
+        rows = dict(self.calcul("120", "ttc", "20 %")["rows"])
+        self.assertEqual((rows["Montant HT"], rows["Montant TTC"]), ("100,00 €", "120,00 €"))
+        for valeur in ("1 234,56", "0,01", "99999,99"):
+            for sens in ("HT", "TTC"):
+                r = dict(self.calcul(valeur, sens, "5,5")["rows"])
+                tva = next(v for k, v in r.items() if k.startswith("TVA"))
+                self.assertAlmostEqual(montant(r["Montant HT"]) + montant(tva), montant(r["Montant TTC"]), places=2)
+
+    def test_french_number_formats_and_bad_input(self):
+        self.assertEqual(dict(self.calcul("1 250,50 €", "HT", "20")["rows"])["Montant TTC"], "1 500,60 €")
+        for valeur, sens, taux in (("abc", "HT", "20"), ("-5", "HT", "20"), ("100", "autre", "20"),
+                                   ("100", "HT", "19"), ("100", "HT", "__import__('os')"), ("1e9", "HT", "20")):
+            data = self.calcul(valeur, sens, taux)
+            self.assertEqual(data["rows"], [], (valeur, sens, taux))
+            self.assertTrue(data["note"], (valeur, sens, taux))          # un message explique l'erreur
+
+
+class PretTests(unittest.TestCase):
+    def calcul(self, capital, taux, duree):
+        return rows_of("mensualite-pret.yaml", {"capital.txt": capital, "taux.txt": taux, "duree.txt": duree})
+
+    @staticmethod
+    def amortissement(capital, taux, mois):
+        """Vérification indépendante : on rembourse mois par mois en cherchant la mensualité qui solde le prêt."""
+        r, bas, haut = taux / 100 / 12, 0.0, capital * 2
+        for _ in range(200):
+            m = (bas + haut) / 2
+            reste = capital
+            for _ in range(mois):
+                reste = reste * (1 + r) - m
+            bas, haut = (m, haut) if reste > 0 else (bas, m)
+        return m
+
+    def test_monthly_payment_matches_an_independent_amortisation(self):
+        rows = dict(self.calcul("200000", "3,5", "20")["rows"])
+        attendu = self.amortissement(200000, 3.5, 240)
+        self.assertAlmostEqual(montant(rows["Mensualité"]), attendu, delta=0.01)
+        self.assertEqual(rows["Nombre de mensualités"], "240")
+        total = montant(rows["Total remboursé"])
+        self.assertAlmostEqual(total, attendu * 240, delta=1)
+        self.assertAlmostEqual(montant(rows["Coût total des intérêts"]), total - 200000, delta=0.02)
+
+    def test_zero_rate_and_limits(self):
+        rows = dict(self.calcul("12000", "0", "1")["rows"])
+        self.assertEqual(rows["Mensualité"], "1 000,00 €")
+        self.assertEqual(rows["Coût total des intérêts"], "0,00 €")
+        for capital, taux, duree in (("50", "3", "10"), ("1000", "31", "10"), ("1000", "3", "0"), ("1000", "3", "51"),
+                                     ("x", "3", "10"), ("1000", "3", "10; rm")):
+            self.assertEqual(self.calcul(capital, taux, duree)["rows"], [], (capital, taux, duree))
+
+
+class EpargneTests(unittest.TestCase):
+    def calcul(self, capital, versement, taux, duree):
+        return rows_of("epargne-interets-composes.yaml",
+                       {"capital.txt": capital, "versement.txt": versement, "taux.txt": taux, "duree.txt": duree})
+
+    def test_matches_the_closed_form_formula(self):
+        rows = dict(self.calcul("1000", "100", "3", "10")["rows"])
+        i, n = 1.03 ** (1 / 12) - 1, 120
+        final = 1000 * 1.03 ** 10 + 100 * ((1 + i) ** n - 1) / i
+        self.assertAlmostEqual(montant(rows["Montant final"]), final, delta=0.01)
+        self.assertEqual(rows["Total versé"], "13 000,00 €")
+        self.assertAlmostEqual(montant(rows["Intérêts gagnés"]), final - 13000, delta=0.02)
+
+    def test_zero_rate_and_single_contributions(self):
+        rows = dict(self.calcul("0", "50", "0", "2")["rows"])
+        self.assertEqual((rows["Montant final"], rows["Intérêts gagnés"]), ("1 200,00 €", "0,00 €"))
+        rows = dict(self.calcul("10000", "0", "2", "5")["rows"])
+        self.assertAlmostEqual(montant(rows["Montant final"]), 10000 * 1.02 ** 5, delta=0.01)
+
+    def test_bad_input_is_refused(self):
+        for args in (("0", "0", "3", "10"), ("1000", "100", "-1", "10"), ("1000", "100", "31", "10"),
+                     ("1000", "100", "3", "61"), ("abc", "100", "3", "10"), ("1000", "100", "3", "0")):
+            self.assertEqual(self.calcul(*args)["rows"], [], args)
+
+    def test_results_reach_the_public_page(self):
+        out = run_step("epargne-interets-composes.yaml",
+                       {"capital.txt": "1000", "versement.txt": "100", "taux.txt": "3", "duree.txt": "10"}, None, {})
+        self.assertEqual(len(public_event_for(out)), 1)
+
+
 class CleanResultTests(unittest.TestCase):
     def test_bounds_and_types(self):
         data = pa.clean_result(json.dumps({"title": "T" * 500, "rows": [["a", "b"]] * 100 + [["seul"], "x"],
