@@ -3,7 +3,8 @@ name: carte-lieu
 description: >-
   L'utilisateur saisit un lieu (ville, adresse, monument…). Le workflow géocode ce lieu
   via le serveur MCP geocontext (IGN), génère une page HTML avec une carte Plan IGN v2
-  centrée sur le lieu, puis l'ouvre dans le navigateur par défaut (Windows et Linux).
+  centrée sur le lieu, puis l'ouvre dans un nouvel onglet du navigateur par défaut (Windows et Linux).
+  Sur le portail hébergé, le navigateur ouvre un nouvel onglet vers OpenStreetMap, centré sur les coordonnées.
   Prérequis : mcp.json avec l'entrée « geocontext ».
 
 steps:
@@ -80,6 +81,10 @@ steps:
 
       if lon is None or lat is None:
           raise SystemExit("Impossible de géocoder le lieu : " + lieu)
+
+      # Coordonnées conservées pour l'étape d'ouverture (lien « carte » sur le portail hébergé)
+      pathlib.Path('output/{{run_id}}/coords.json').write_text(
+          json.dumps({'lon': lon, 'lat': lat, 'label': label}, ensure_ascii=False), encoding='utf-8')
 
       # ---------- Construction de la page HTML (OpenLayers + Plan IGN v2) ----------
       # On utilise un gabarit avec des marqueurs @@...@@ remplacés ensuite,
@@ -179,12 +184,23 @@ steps:
   # ── 5. Ouverture de la page dans le navigateur par défaut ──────────────────
   - id: open_html
     type: python
-    description: "Ouverture de la carte dans le navigateur par défaut"
+    description: "Ouverture de la carte dans un nouvel onglet (lien OpenStreetMap sur le portail hébergé)"
     continue_on_error: true
     code: |
-      import webbrowser
-      if not webbrowser.open("{{generate_html.output}}".strip()):
-          print("Aucun navigateur lancé : ouvrez output/{{run_id}}/carte.html")
+      import json, pathlib, webbrowser
+      from urllib.parse import quote
+
+      c = json.loads(pathlib.Path('output/{{run_id}}/coords.json').read_text(encoding='utf-8'))
+      lon, lat = float(c['lon']), float(c['lat'])
+      # Carte centrée sur le point (zoom 17) avec un repère : même lieu que la page générée
+      url = f"https://www.openstreetmap.org/?mlat={lat:.6f}&mlon={lon:.6f}#map=17/{lat:.6f}/{lon:.6f}"
+
+      # Portail web (FlowPortal hébergé) : le navigateur de l'utilisateur ouvre ce lien dans un nouvel onglet.
+      print("FLOWPORTAL_OPEN=" + url)
+
+      # Exécution locale (python app.py / exe) : nouvel onglet avec la carte Plan IGN générée.
+      if not webbrowser.open_new_tab("{{generate_html.output}}".strip()):
+          print("Carte : output/{{run_id}}/carte.html")
 
   # ── 6. Fin ─────────────────────────────────────────────────────────────────
   - id: done
@@ -192,4 +208,4 @@ steps:
     level: success
     message: |
       ✓ Carte générée pour « {{saisie.output}} » : output/{{run_id}}/carte.html
-      Coordonnées : lon {{geocode.output}} — ouverte dans le navigateur par défaut.
+      Coordonnées : lon {{geocode.output}} — ouverte dans un nouvel onglet.

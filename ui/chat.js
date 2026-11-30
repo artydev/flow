@@ -815,7 +815,7 @@ async function renderChatResultBody() {
     const openButton = document.getElementById("chat-result-open");
     if (openButton) openButton.onclick = async () => {
       const opened = await callBackend("portal_open_file", file.path);
-      document.getElementById("chat-result-open-msg").textContent = opened.ok ? "Ouvert dans l'application par défaut." : opened.error;
+      document.getElementById("chat-result-open-msg").textContent = opened.ok ? opened.message || "Ouvert dans l'application par défaut." : opened.error;
     };
     return;
   }

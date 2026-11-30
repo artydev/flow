@@ -147,7 +147,7 @@ async function renderRunTabContent() {
       openButton.onclick = async () => {
         const opened = await callBackend("portal_open_file", file.path);
         $("#run-file-open-message").textContent = opened.ok
-          ? "Ouvert dans l'application par défaut."
+          ? opened.message || "Ouvert dans l'application par défaut."
           : opened.error;
       };
   }

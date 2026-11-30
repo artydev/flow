@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: lieu-openstreetmap
+description: >-
+  L'utilisateur saisit un lieu (ville, adresse, monument…). Le workflow ouvre OpenStreetMap
+  sur ce lieu, dans un nouvel onglet : sur le portail hébergé, dans le navigateur de l'utilisateur ;
+  en local (python app.py / exe), dans le navigateur par défaut.
+  Aucun prérequis : pas de serveur MCP, pas de clé, pas d'agent. OpenStreetMap géocode lui-même le lieu.
+
+steps:
+
+  # ── 1. Saisie du lieu ──────────────────────────────────────────────────────
+  - id: saisie
+    type: user_input
+    description: "Saisie du lieu à afficher"
+    prompt: "Quel lieu souhaitez-vous afficher sur OpenStreetMap ? (ex : Tour Eiffel, Lyon, 10 rue de la Paix Paris…)"
+    default: "Tour Eiffel"
+    required: true
+    save_as: output/{{run_id}}/lieu.txt
+
+  # ── 2. Ouverture d'OpenStreetMap ───────────────────────────────────────────
+  # Le lieu est lu dans le fichier écrit par l'étape précédente et jamais collé dans le code Python :
+  # un texte saisi ne peut donc pas être exécuté comme du code.
+  - id: ouvrir
+    type: python
+    description: "Ouverture d'OpenStreetMap sur le lieu, dans un nouvel onglet"
+    code: |
+      import pathlib, webbrowser
+      from urllib.parse import quote
+
+      lieu = pathlib.Path('output/{{run_id}}/lieu.txt').read_text(encoding='utf-8').strip()
+      if not lieu:
+          raise SystemExit("Aucun lieu saisi.")
+
+      # OpenStreetMap cherche le lieu (géocodage Nominatim) et centre la carte dessus
+      url = "https://www.openstreetmap.org/search?query=" + quote(lieu, safe="")
+
+      # Portail web (FlowPortal hébergé) : le navigateur de l'utilisateur ouvre ce lien dans un nouvel onglet.
+      print("FLOWPORTAL_OPEN=" + url)
+
+      # Exécution locale (python app.py / exe) : nouvel onglet du navigateur par défaut.
+      if not webbrowser.open_new_tab(url):
+          print("Lien : " + url)
+
+  # ── 3. Fin ─────────────────────────────────────────────────────────────────
+  - id: fin
+    type: log
+    level: success
+    message: "✓ OpenStreetMap ouvert sur « {{saisie.output}} » (nouvel onglet)."

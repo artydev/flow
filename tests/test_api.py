@@ -144,6 +144,59 @@ class AuthTests(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_FASTAPI, "fastapi et httpx requis")
+class FilesTests(unittest.TestCase):
+    """/files sert les fichiers produits (output/, tmp/) — et rien d'autre."""
+
+    @classmethod
+    def setUpClass(cls):
+        import shutil
+        cls.dir = fp_api.fp_app.APP_DIR / "output" / "_test_files"
+        cls.dir.mkdir(parents=True, exist_ok=True)
+        (cls.dir / "carte.html").write_text("<html><script>1</script></html>", encoding="utf-8")
+        (cls.dir / "note.txt").write_text("bonjour", encoding="utf-8")
+        (cls.dir / "binaire.exe").write_bytes(b"MZ")
+        cls._cleanup = lambda: shutil.rmtree(cls.dir, ignore_errors=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._cleanup()
+
+    def setUp(self):
+        self.client = _client()
+
+    def test_html_is_served_sandboxed(self):
+        r = self.client.get("/files/output/_test_files/carte.html")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("sandbox allow-scripts", r.headers["content-security-policy"])
+        self.assertNotIn("allow-same-origin", r.headers["content-security-policy"])
+        self.assertEqual(r.headers["x-content-type-options"], "nosniff")
+
+    def test_text_file(self):
+        r = self.client.get("/files/output/_test_files/note.txt")
+        self.assertEqual((r.status_code, r.text), (200, "bonjour"))
+        self.assertNotIn("content-security-policy", r.headers)
+
+    def test_other_folders_and_secrets_are_refused(self):
+        for path in ("api.py", "app.py", "mcp.json", "runs.jsonl", "workflows/hello-world.yaml",
+                     "README.md", ".env", "ui/portal.html"):
+            self.assertEqual(self.client.get("/files/" + path).status_code, 404, path)
+
+    def test_traversal_is_refused(self):
+        for path in ("output/../api.py", "output/%2e%2e/api.py", "output/_test_files/../../app.py",
+                     "..%2fapi.py", "output//..//api.py"):
+            self.assertEqual(self.client.get("/files/" + path).status_code, 404, path)
+
+    def test_unlisted_extension_is_refused(self):
+        self.assertEqual(self.client.get("/files/output/_test_files/binaire.exe").status_code, 404)
+
+    def test_requires_token(self):
+        c = _client(token="s3cret")
+        self.assertEqual(c.get("/files/output/_test_files/note.txt").status_code, 401)
+        ok = c.get("/files/output/_test_files/note.txt", headers={"Authorization": "Bearer s3cret"})
+        self.assertEqual(ok.status_code, 200)
+
+
+@unittest.skipUnless(HAVE_FASTAPI, "fastapi et httpx requis")
 class HubTests(unittest.TestCase):
     def test_live_delivery_from_thread(self):
         async def scenario():

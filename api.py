@@ -53,6 +53,22 @@ UI_DIR = fp_app.RES_DIR / "ui"
 LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]", "::1"]
 HEARTBEAT_SECONDS = 15
 _PAGES = {"": "portal.html", "classic": "index.html", "chat": "chat.html"}
+FILE_ROOTS = ("output", "tmp")                 # seuls dossiers servis par /files (jamais mcp.json, le code, workflows/…)
+SANDBOXED = {".html", ".htm", ".svg"}
+
+
+def public_file(relative: str):
+    """Fichier produit par un workflow (output/ ou tmp/, types usuels), ou None. Résout les liens et les « .. »."""
+    try:
+        target = (fp_app.APP_DIR / relative).resolve()
+        parts = target.relative_to(fp_app.APP_DIR.resolve()).parts
+    except (ValueError, OSError):
+        return None
+    if not parts or parts[0] not in FILE_ROOTS:
+        return None
+    if target.suffix.lower() not in fp_app._OPEN_EXT or not target.is_file():
+        return None
+    return target
 
 
 def is_loopback(host: str) -> bool:
@@ -172,6 +188,20 @@ def create_app(token: str | None = None, allowed_hosts: list | None = None,
         if authorized(request):
             info["busy"] = fp_app._run_busy.is_set()
         return info
+
+    @api.get("/files/{path:path}")
+    def serve_file(path: str):
+        """Sert un fichier produit (carte HTML, rapport…) : réservé aux clients autorisés.
+
+        Une page HTML générée est servie en « bac à sable » (sans l'origine du portail) : même si une étape
+        d'agent y glisse du script, il ne peut pas utiliser votre session pour appeler /api/call."""
+        target = public_file(path)
+        if target is None:
+            return _json({"error": "Fichier introuvable."}, 404)
+        headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
+        if target.suffix.lower() in SANDBOXED:
+            headers["Content-Security-Policy"] = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox"
+        return FileResponse(target, headers=headers)
 
     @api.get("/eel.js")
     def eel_js():
