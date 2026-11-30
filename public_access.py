@@ -7,7 +7,8 @@ Sur un portail hébergé, les visiteurs sans jeton peuvent seulement :
 Ils n'ont accès ni à l'éditeur, ni à l'historique, ni aux fichiers, ni aux événements du moteur : ils ne
 reçoivent qu'une version filtrée de leur propre lancement (publiée sur un second EventHub, avec un jeton
 secret propre à chaque lancement). Garde-fous : un seul lancement à la fois, limite par adresse IP et par
-heure, durée maximale d'un lancement, workflows exigeant une validation humaine arrêtés.
+heure, durée maximale d'un lancement, lancement abandonné (onglet fermé) libéré après un court délai,
+workflows exigeant une validation humaine arrêtés.
 """
 
 from __future__ import annotations
@@ -27,16 +28,19 @@ class PublicAccess:
     """Politique d'accès anonyme. `app_module` est app.py (ou un double de test)."""
 
     def __init__(self, app_module, public_hub, workflows, per_hour: int = 10, run_seconds: int = 120,
-                 clock=time.time):
+                 clock=time.time, abandon_seconds: float = 15):
         self.app = app_module
         self.hub = public_hub                       # EventHub des événements filtrés (jamais ceux du moteur)
         self.workflows = frozenset(w.strip() for w in workflows if w and w.strip())
         self.per_hour = max(1, int(per_hour))
         self.run_seconds = max(5, int(run_seconds))
+        self.abandon_seconds = max(0.05, float(abandon_seconds))   # délai sans visiteur connecté avant libération
         self._clock = clock
         self._lock = threading.Lock()
         self._active: str | None = None             # jeton du lancement anonyme en cours
         self._timer: threading.Timer | None = None
+        self._abandon_timer: threading.Timer | None = None
+        self._watchers: dict = defaultdict(int)     # jeton actif → nombre de flux d'événements ouverts
         self._starts: dict = defaultdict(deque)     # ip → horodatages des lancements
 
     @property
@@ -85,6 +89,7 @@ class PublicAccess:
             self._timer = threading.Timer(self.run_seconds, self._expire, args=(token,))
             self._timer.daemon = True
             self._timer.start()
+            self._arm_abandon(token)                # si personne ne se connecte aux événements, la place se libère
         return {"ok": True, "token": token}
 
     def answer(self, token: str, text: str) -> dict:
@@ -103,6 +108,39 @@ class PublicAccess:
         self.app.portal_stop()
         self._finish(token, {"type": "error", "message": "Lancement annulé."})
         return {"ok": True}
+
+    # ── visiteur parti : on libère la place au lieu d'attendre la durée maximale ──
+    def _arm_abandon(self, token: str) -> None:     # appelé avec le verrou pris
+        if self._abandon_timer is not None:
+            self._abandon_timer.cancel()
+        self._abandon_timer = threading.Timer(self.abandon_seconds, self._abandon, args=(token,))
+        self._abandon_timer.daemon = True
+        self._abandon_timer.start()
+
+    def watch(self, token: str) -> None:
+        """Un flux d'événements s'ouvre pour ce lancement (le navigateur se reconnecte seul après une coupure)."""
+        with self._lock:
+            if token and token == self._active:
+                self._watchers[token] += 1
+                if self._abandon_timer is not None:
+                    self._abandon_timer.cancel()
+                    self._abandon_timer = None
+
+    def unwatch(self, token: str) -> None:
+        with self._lock:
+            if not token or token != self._active or self._watchers.get(token, 0) <= 0:
+                return
+            self._watchers[token] -= 1
+            if self._watchers[token] == 0:
+                del self._watchers[token]
+                self._arm_abandon(token)
+
+    def _abandon(self, token: str) -> None:
+        with self._lock:
+            if token != self._active or self._watchers.get(token):
+                return
+        self.app.portal_stop()
+        self._finish(token, {"type": "error", "message": "Lancement abandonné."})
 
     # ── événements du moteur → événements publics ───────────────────────────
     def on_engine_event(self, event: dict) -> None:
@@ -131,9 +169,12 @@ class PublicAccess:
             if token != self._active:
                 return
             self._active = None
-            if self._timer is not None:
-                self._timer.cancel()
-                self._timer = None
+            self._watchers.pop(token, None)
+            for name in ("_timer", "_abandon_timer"):
+                timer = getattr(self, name)
+                if timer is not None:
+                    timer.cancel()
+                    setattr(self, name, None)
         self.hub.publish({"token": token, **event})
 
     def _expire(self, token: str) -> None:

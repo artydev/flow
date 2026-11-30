@@ -208,6 +208,59 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(pa.client_ip({}, "10.0.0.1"), "10.0.0.1")
 
 
+class AbandonTests(unittest.TestCase):
+    """Un visiteur qui part (onglet fermé) ne doit pas bloquer les autres jusqu'à la durée maximale."""
+
+    GRACE = 0.2
+
+    def test_run_nobody_connects_to_is_released(self):
+        app, public = make_public(abandon_seconds=self.GRACE)
+        self.assertTrue(public.start("1.1.1.1", "carte-lieu.yaml")["ok"])
+        time.sleep(self.GRACE * 3)
+        self.assertEqual(app.stops, 1)
+        self.assertIsNone(public._active)
+
+    def test_connected_visitor_keeps_the_slot(self):
+        app, public = make_public(abandon_seconds=self.GRACE)
+        token = public.start("1.1.1.1", "carte-lieu.yaml")["token"]
+        public.watch(token)
+        time.sleep(self.GRACE * 3)
+        self.assertEqual(app.stops, 0)
+        self.assertEqual(public._active, token)
+        public.cancel(token)
+
+    def test_closing_the_tab_releases_the_slot(self):
+        app, public = make_public(abandon_seconds=self.GRACE)
+        token = public.start("1.1.1.1", "carte-lieu.yaml")["token"]
+        public.watch(token)
+        public.unwatch(token)                       # onglet fermé
+        time.sleep(self.GRACE * 3)
+        self.assertEqual(app.stops, 1)
+        self.assertTrue(public.start("9.9.9.9", "carte-lieu.yaml")["ok"])      # un autre visiteur peut lancer
+
+    def test_quick_reconnect_keeps_the_run(self):
+        app, public = make_public(abandon_seconds=self.GRACE)
+        token = public.start("1.1.1.1", "carte-lieu.yaml")["token"]
+        public.watch(token)
+        public.unwatch(token)                       # coupure réseau…
+        time.sleep(self.GRACE / 4)
+        public.watch(token)                         # …le navigateur se reconnecte seul
+        time.sleep(self.GRACE * 3)
+        self.assertEqual(app.stops, 0)
+        public.cancel(token)
+
+    def test_unknown_or_finished_tokens_are_ignored(self):
+        app, public = make_public(abandon_seconds=self.GRACE)
+        public.watch("inconnu"); public.unwatch("inconnu")
+        token = public.start("1.1.1.1", "carte-lieu.yaml")["token"]
+        public.watch(token)
+        engine(public, app, {"type": "workflow_done"})
+        public.unwatch(token)                       # le flux se ferme après la fin : rien à arrêter
+        time.sleep(self.GRACE * 3)
+        self.assertEqual(app.stops, 0)
+        self.assertEqual(dict(public._watchers), {})
+
+
 @unittest.skipUnless(HAVE_FASTAPI, "fastapi et httpx requis")
 class HttpTests(unittest.TestCase):
     def setUp(self):

@@ -303,6 +303,7 @@ def _add_public_routes(api: FastAPI, public) -> None:
             return json.dumps(event, ensure_ascii=False)
 
         async def stream():
+            public.watch(token)
             try:
                 yield "retry: 2000\n\n"
                 for seq, data in backlog:
@@ -320,6 +321,7 @@ def _add_public_routes(api: FastAPI, public) -> None:
                         yield f"id: {seq}\ndata: {shown}\n\n"
             finally:
                 public.hub.unsubscribe(queue)
+                public.unwatch(token)
 
         return StreamingResponse(stream(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -333,7 +335,8 @@ def _env_public() -> "public_access.PublicAccess | None":
     public = public_access.PublicAccess(
         fp_app, fp_eel.EventHub(), names,
         per_hour=int(os.environ.get("FLOWPORTAL_PUBLIC_PER_HOUR") or 10),
-        run_seconds=int(os.environ.get("FLOWPORTAL_PUBLIC_RUN_SECONDS") or 120))
+        run_seconds=int(os.environ.get("FLOWPORTAL_PUBLIC_RUN_SECONDS") or 120),
+        abandon_seconds=float(os.environ.get("FLOWPORTAL_PUBLIC_ABANDON_SECONDS") or 15))
     fp_eel.HUB.add_listener(public.on_engine_event)
     return public
 
