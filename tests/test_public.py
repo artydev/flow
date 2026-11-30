@@ -86,6 +86,8 @@ class PageStatsTests(unittest.TestCase):
         public = (ROOT / "ui" / "public.html").read_text(encoding="utf-8")
         portal = (ROOT / "ui" / "portal.html").read_text(encoding="utf-8")
         self.assertIn('data-goatcounter="https://artydev.goatcounter.com/count"', public)
+        self.assertIn('id="visits"', public)             # emplacement du compteur visible
+        self.assertIn('path: "TOTAL"', public)
         self.assertNotIn("goatcounter", portal)          # les visites du propriétaire ne sont pas comptées
 
 

@@ -57,6 +57,7 @@
   #status { margin-top: 16px; text-align: center; }
   #status:empty { display: none; }
   #status.error { color: var(--bad); }
+  .pf-visits { margin-top: 12px; min-height: 0; }
   footer.pf-foot { margin-top: 40px; text-align: center; color: var(--mute); font-size: 13px; }
   @media (max-width: 480px) { header h1 { font-size: 28px; } .pf-row .button-primary { width: 100%; } }
 </style>
@@ -69,7 +70,7 @@
 <div class="category-bar" id="category-bar" role="group" aria-label="Filtrer par catégorie" hidden></div>
 <div class="workflow-grid" id="list"></div>
 <div id="status" class="hint-text" role="status" aria-live="polite"></div>
-<footer class="pf-foot">Les cartes s'ouvrent dans un nouvel onglet. Vos dernières saisies sont gardées sur cet appareil uniquement. <a href="#" id="forget">Oublier mes saisies</a></footer>
+<footer class="pf-foot">Les cartes s'ouvrent dans un nouvel onglet. Vos dernières saisies sont gardées sur cet appareil uniquement. <a href="#" id="forget">Oublier mes saisies</a><div id="visits" class="pf-visits"></div></footer>
 </div>
 
 <script>
@@ -335,7 +336,18 @@
   }).catch(function () { say("Impossible de charger la liste.", true); });
 })();
 </script>
-<!-- Statistiques de fréquentation sans cookie (GoatCounter) -->
+<!-- Statistiques de fréquentation sans cookie (GoatCounter) ; le compteur visible demande l'option
+     « Allow adding visitor counts on your website » dans les réglages du site GoatCounter -->
+<script>
+  (function () {
+    var tries = 0, timer = setInterval(function () {      // count.js se charge en différé (async)
+      if (window.goatcounter && window.goatcounter.visit_count) {
+        clearInterval(timer);
+        window.goatcounter.visit_count({append: "#visits", path: "TOTAL", no_branding: true});
+      } else if (++tries > 100) { clearInterval(timer); }  // 10 s sans chargement (bloqueur) : on abandonne
+    }, 100);
+  })();
+</script>
 <script data-goatcounter="https://artydev.goatcounter.com/count"
         async src="//gc.zgo.at/count.js"></script>
 </body></html>
