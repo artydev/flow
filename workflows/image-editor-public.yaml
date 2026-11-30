@@ -1,0 +1,81 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: image-editor-public
+category: Images
+description: >-
+  Le visiteur envoie une image et reçoit un lien vers un éditeur d'images dans le navigateur (noir et blanc,
+  sépia, réglages, flou, rotation, miroir, recadrage, redimensionnement, historique, téléchargement),
+  propulsé par Pillow dans le portail FastAPI. Sûr pour l'accès public : l'image est validée, réduite et
+  ré-encodée à l'envoi ; la session d'édition n'est accessible que par un identifiant aléatoire et expire
+  après 30 minutes d'inactivité ; rien n'est enregistré ailleurs que dans le dossier temporaire du portail.
+  Prérequis : Pillow (requirements.txt) et FLOWPORTAL_PUBLIC_BASE_URL (ou RENDER_EXTERNAL_URL sur Render), en https.
+
+steps:
+
+  # ── 1. Image du visiteur : la page affiche un sélecteur de fichier ─────────
+  - id: image
+    type: user_input
+    description: "Image à retoucher"
+    prompt: "Choisissez l'image à retoucher (JPEG, PNG, WebP ou GIF, 5 Mo au plus)"
+    upload: image
+    required: true
+    save_as: tmp/public/{{run_id}}/image-id.txt
+
+  # ── 2. Ouverture d'une session d'édition et lien vers l'éditeur ────────────
+  # L'identifiant arrive par args ; il doit avoir la forme d'un jeton aléatoire et le fichier est cherché
+  # dans le dossier fixe des envois. La session reçoit sa propre copie (nom aléatoire) dans tmp/public/editor.
+  - id: session
+    type: python
+    description: "Ouverture de la session d'édition"
+    args: ["{{image.output}}"]
+    code: |
+      import json, os, re, secrets, shutil, sys
+
+      upload_id = sys.argv[1]
+      if not re.fullmatch(r"[A-Za-z0-9_-]{22}", upload_id):
+          sys.exit("Identifiant d'image invalide.")
+      base = (os.environ.get("FLOWPORTAL_PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+      if not base.startswith("https://"):
+          sys.exit("FLOWPORTAL_PUBLIC_BASE_URL (adresse https du portail) n'est pas définie.")
+
+      source = None
+      for ext in (".jpg", ".png"):
+          candidate = os.path.join("tmp", "public", "uploads", upload_id + ext)
+          if os.path.isfile(candidate):
+              source = candidate
+              break
+      if source is None:
+          sys.exit("Image introuvable ou expirée.")
+
+      from PIL import Image
+      with Image.open(source) as img:
+          size = img.size
+
+      session_id = secrets.token_urlsafe(16)
+      folder = os.path.join("tmp", "public", "editor")
+      os.makedirs(folder, exist_ok=True)
+      shutil.copyfile(source, os.path.join(folder, session_id + os.path.splitext(source)[1]))
+
+      minutes = int(os.environ.get("FLOWPORTAL_PUBLIC_EDITOR_TTL") or 1800) // 60
+      card = {
+          "title": "Éditeur d'images",
+          "rows": [["Image", "%d x %d px" % size], ["Session", "%d minutes d'inactivité au plus" % minutes]],
+          "note": "L'éditeur s'ouvre dans un nouvel onglet. Téléchargez votre image avant de le fermer : rien n'est conservé.",
+          "link": {"label": "Ouvrir l'éditeur", "url": base + "/api/public/editor/" + session_id + "/"},
+      }
+      print("FLOWPORTAL_RESULT=" + json.dumps(card, ensure_ascii=False))
+
+  # ── 3. Ménage : l'image envoyée et les fichiers du lancement ───────────────
+  - id: menage
+    type: python
+    description: "Suppression de l'image envoyée et des fichiers intermédiaires"
+    continue_on_error: true
+    args: ["{{image.output}}", "{{run_id}}"]
+    code: |
+      import glob, os, re, shutil, sys
+
+      upload_id, run_id = sys.argv[1], sys.argv[2]
+      if re.fullmatch(r"[A-Za-z0-9_-]{22}", upload_id):
+          for path in glob.glob(os.path.join("tmp", "public", "uploads", upload_id + ".*")):
+              os.remove(path)
+      if re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", run_id):
+          shutil.rmtree(os.path.join("tmp", "public", run_id), ignore_errors=True)

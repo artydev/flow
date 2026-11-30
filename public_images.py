@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import io
 import re
+import os
 import secrets
 import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -35,10 +37,15 @@ class ImageRefused(Exception):
 
 class PublicImages:
     def __init__(self, base, max_bytes: int = 5_000_000, max_side: int = 1280,
-                 max_source_pixels: int = 40_000_000, ttl: int = 900, clock=time.time):
+                 max_source_pixels: int = 40_000_000, ttl: int = 900, editor_ttl: int = 1800,
+                 editor_max_pixels: int = 12_000_000, clock=time.time):
         self.base = Path(base)
         self.uploads = self.base / "uploads"
         self.results = self.base / "results"
+        self.editor = self.base / "editor"
+        self.editor_ttl = max(60, int(editor_ttl))
+        self.editor_max_pixels = max(1_000_000, int(editor_max_pixels))
+        self._slots = threading.BoundedSemaphore(2)      # au plus 2 retouches en même temps
         self.max_bytes = max(1, int(max_bytes))
         self.max_side = max(16, int(max_side))
         self.max_source_pixels = max(1, int(max_source_pixels))
@@ -46,6 +53,7 @@ class PublicImages:
         self._clock = clock
         self.uploads.mkdir(parents=True, exist_ok=True)
         self.results.mkdir(parents=True, exist_ok=True)
+        self.editor.mkdir(parents=True, exist_ok=True)
 
     # ── envoi ────────────────────────────────────────────────────────────────
     def store_upload(self, data: bytes) -> dict:
@@ -117,7 +125,8 @@ class PublicImages:
         removed = 0
         now = self._clock()
         try:
-            run_dirs = [p for p in self.base.iterdir() if p.is_dir() and p not in (self.uploads, self.results)]
+            run_dirs = [p for p in self.base.iterdir()
+                        if p.is_dir() and p not in (self.uploads, self.results, self.editor)]
         except OSError:
             run_dirs = []
         for path in run_dirs:
@@ -127,16 +136,63 @@ class PublicImages:
                     removed += 1
             except OSError:
                 pass
-        for folder in (self.uploads, self.results):
+        for folder, ttl in ((self.uploads, self.ttl), (self.results, self.ttl), (self.editor, self.editor_ttl)):
             try:
                 entries = list(folder.iterdir())
             except OSError:
                 continue
             for path in entries:
                 try:
-                    if path.is_file() and now - path.stat().st_mtime > self.ttl:
+                    if path.is_file() and now - path.stat().st_mtime > ttl:
                         path.unlink()
                         removed += 1
                 except OSError:
                     pass
         return removed
+
+
+    # ── éditeur public ───────────────────────────────────────────────────────
+    def editor_file(self, session_id: str):
+        """Image d'une session d'éditeur d'après son identifiant (22 caractères aléatoires), ou None.
+
+        Chaque accès prolonge la session de `editor_ttl` secondes."""
+        if not isinstance(session_id, str) or not ID_RE.match(session_id):
+            return None
+        self.sweep()
+        for ext in (".jpg", ".png"):
+            candidate = self.editor / (session_id + ext)
+            if candidate.is_file():
+                try:
+                    os.utime(candidate, None)
+                except OSError:
+                    pass
+                return candidate
+        return None
+
+    def editor_info(self, path) -> dict:
+        from PIL import Image
+        with Image.open(path) as img:
+            return {"name": "votre image", "width": img.width, "height": img.height, "public": True}
+
+    def editor_render(self, path, ops, *, fmt: str = "jpg", quality: int = 85):
+        """Rejoue `ops` sur l'image de la session ; renvoie (octets, type MIME, largeur, hauteur).
+
+        Lève image_editor_core.BadOps (opération refusée) ou ImageRefused (serveur occupé)."""
+        from PIL import Image
+        import image_editor_core as core
+
+        if not self._slots.acquire(blocking=False):
+            raise ImageRefused("Serveur occupé, réessayez dans un instant.", 503)
+        try:
+            with Image.open(path) as src:
+                src.load()
+                work = src.copy()
+            out = core.apply_ops(work, ops, max_pixels=self.editor_max_pixels)
+            if out.width * out.height > self.editor_max_pixels:
+                raise core.BadOps("image résultante trop grande")
+            if "A" in out.getbands() and fmt == "jpg":
+                fmt = "png"
+            body, mime = core.encode(out, fmt if fmt in ("jpg", "png", "webp") else "jpg", int(min(100, max(40, quality))))
+            return body, mime, out.width, out.height
+        finally:
+            self._slots.release()

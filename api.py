@@ -50,6 +50,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware     # noqa: E
 import app as fp_app                                                   # noqa: E402  (logique FlowPortal)
 import public_access                                                   # noqa: E402  (accès anonyme restreint)
 import public_images                                                   # noqa: E402  (images des visiteurs publics)
+import image_editor_core                                               # noqa: E402  (éditeur d'images Pillow)
 
 UI_DIR = fp_app.RES_DIR / "ui"
 LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]", "::1"]
@@ -336,6 +337,70 @@ def _add_public_routes(api: FastAPI, public) -> None:
                             headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=300",
                                      "Content-Disposition": "inline"})
 
+    # ── éditeur d'images public : la session est l'identifiant aléatoire de l'URL (créée par un workflow) ──
+    editor_headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
+
+    def editor_path(session_id: str):
+        return public.images.editor_file(session_id) if public.images is not None else None
+
+    @api.get("/api/public/editor/{session_id}")
+    def public_editor_slash(session_id: str):
+        return RedirectResponse(f"/api/public/editor/{session_id}/", status_code=307)
+
+    @api.get("/api/public/editor/{session_id}/")
+    def public_editor_page(session_id: str):
+        if editor_path(session_id) is None:
+            return Response("Session d'édition introuvable ou expirée.", status_code=404, media_type="text/plain; charset=utf-8",
+                            headers=editor_headers)
+        csp = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+               "img-src blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+        return Response(image_editor_core.PAGE, media_type="text/html; charset=utf-8",
+                        headers={**editor_headers, "Content-Security-Policy": csp, "Referrer-Policy": "no-referrer"})
+
+    @api.get("/api/public/editor/{session_id}/info")
+    async def public_editor_info(session_id: str):
+        path = editor_path(session_id)
+        if path is None:
+            return _json({"error": "Session d'édition introuvable ou expirée."}, 404)
+        return JSONResponse(await asyncio.to_thread(public.images.editor_info, path), headers=editor_headers)
+
+    async def editor_work(request: Request, session_id: str, export: bool):
+        path = editor_path(session_id)
+        if path is None:
+            return _json({"error": "Session d'édition introuvable ou expirée."}, 404)
+        try:
+            declared = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            declared = 0
+        if declared > 100_000:
+            return _json({"error": "Requête trop grande."}, 413)
+        raw = await request.body()
+        if len(raw) > 100_000:
+            return _json({"error": "Requête trop grande."}, 413)
+        try:
+            data = json.loads(raw or b"{}")
+            ops = data.get("ops", [])
+            fmt = data.get("format") if export and data.get("format") in ("jpg", "png", "webp") else "jpg"
+            quality = int(data.get("quality", 88 if export else 85))
+            body, mime, width, height = await asyncio.to_thread(public.images.editor_render, path, ops, fmt=fmt, quality=quality)
+        except image_editor_core.BadOps as exc:
+            return _json({"error": str(exc)}, 400)
+        except public_images.ImageRefused as exc:
+            return _json({"error": str(exc)}, exc.status)
+        except (ValueError, TypeError, AttributeError):
+            return _json({"error": "Requête invalide."}, 400)
+        except Exception:                           # noqa: BLE001 — jamais de détail interne vers le public
+            return _json({"error": "Retouche impossible."}, 500)
+        return Response(body, media_type=mime, headers={**editor_headers, "X-Size": f"{width}x{height}"})
+
+    @api.post("/api/public/editor/{session_id}/render")
+    async def public_editor_render(request: Request, session_id: str):
+        return await editor_work(request, session_id, export=False)
+
+    @api.post("/api/public/editor/{session_id}/export")
+    async def public_editor_export(request: Request, session_id: str):
+        return await editor_work(request, session_id, export=True)
+
     @api.get("/api/public/events")
     async def public_events(request: Request, token: str = ""):
         """Événements filtrés du seul lancement dont on connaît le jeton (rejoués à la reconnexion)."""
@@ -389,7 +454,9 @@ def _env_public() -> "public_access.PublicAccess | None":
         fp_app.APP_DIR / "tmp" / "public",
         max_bytes=int(os.environ.get("FLOWPORTAL_PUBLIC_IMAGE_MAX_BYTES") or 5_000_000),
         max_side=int(os.environ.get("FLOWPORTAL_PUBLIC_IMAGE_MAX_SIDE") or 1280),
-        ttl=int(os.environ.get("FLOWPORTAL_PUBLIC_IMAGE_TTL") or 900))
+        ttl=int(os.environ.get("FLOWPORTAL_PUBLIC_IMAGE_TTL") or 900),
+        editor_ttl=int(os.environ.get("FLOWPORTAL_PUBLIC_EDITOR_TTL") or 1800),
+        editor_max_pixels=int(os.environ.get("FLOWPORTAL_PUBLIC_EDITOR_MAX_PIXELS") or 12_000_000))
     public = public_access.PublicAccess(
         fp_app, fp_eel.EventHub(), names,
         per_hour=int(os.environ.get("FLOWPORTAL_PUBLIC_PER_HOUR") or 10),

@@ -105,6 +105,16 @@ Le workflow ouvre un petit éditeur (`tools/pillow_editor.py`) dans le navigateu
 - Prérequis : `pillow` (déjà dans `requirements.txt`). Dans un exécutable compilé, Pillow doit être inclus dans le build.
 - Tests : `python -m unittest tests.test_pillow_editor`.
 
+#### Éditeur d'images pour les visiteurs publics (`image-editor-public.yaml`)
+
+Le visiteur envoie une image et reçoit un lien « Ouvrir l'éditeur » : la même page d'édition que `image-editor.yaml` (effets, réglages, flou, rotation, miroir, recadrage, redimensionnement, historique, téléchargement), servie par FastAPI et propulsée par Pillow. Il n'y a ni « Enregistrer » ni « Quitter » : le visiteur télécharge son résultat.
+
+- **Session** : après l'envoi (mêmes contrôles que ci-dessus : image validée, orientée, réduite, ré-encodée), le workflow copie l'image sous un identifiant aléatoire dans `tmp/public/editor/` et donne le lien `/api/public/editor/<id>/`. Qui a le lien a l'éditeur ; sans lui, rien n'est atteignable (identifiant de 22 caractères tirés au hasard, refusé s'il n'a pas cette forme).
+- **Retouches non destructives** : le navigateur garde la liste des opérations (JSON, 100 Ko au plus, 60 opérations au plus) et le serveur les rejoue sur l'image à chaque aperçu ou export ; rien n'est modifié sur place.
+- **Limites** : la session expire après 30 minutes sans activité (chaque aperçu la prolonge) ; deux retouches au plus à la fois (sinon « Serveur occupé », code 503) ; image résultante bornée à 12 millions de pixels ; la page est servie avec une politique de sécurité stricte (pas de ressource externe, pas d'affichage dans un cadre).
+- **Mise en place** : `FLOWPORTAL_PUBLIC_BASE_URL` (https) et `image-editor-public.yaml` dans `FLOWPORTAL_PUBLIC_WORKFLOWS`. Variables facultatives : `FLOWPORTAL_PUBLIC_EDITOR_TTL` (1800 s) et `FLOWPORTAL_PUBLIC_EDITOR_MAX_PIXELS` (12 000 000).
+- Le code d'édition est dans `image_editor_core.py`, partagé avec l'éditeur local (`tools/pillow_editor.py`). Tests : `python -m unittest tests.test_public_images tests.test_pillow_editor`.
+
 #### Retouche d'images pour les visiteurs publics (`image-edit-public.yaml`)
 
 Le visiteur choisit un effet (noir et blanc, sépia, peinture, vignette ou web), envoie une image et reçoit un lien vers le résultat. La retouche est faite par Pillow, dans le portail FastAPI : aucun serveur MCP, aucune clé, rien d'autre à déployer.
