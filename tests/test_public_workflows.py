@@ -380,14 +380,25 @@ class BornesTests(unittest.TestCase):
         self.assertIn('(around:5000,49.256700,3.090500)', url)
         self.assertNotIn("x'", url)                                           # la saisie n'entre jamais dans la requête
 
+    def test_falls_back_to_next_server_when_first_refuses(self):
+        out = self.lancer(overpass=OSError("429"))                           # première instance en échec...
+        self.assertEqual(result_of(out)["title"], "Service momentanément indisponible")
+        out = run_step("bornes-recharge.yaml", {"adresse.txt": "Lyon"}, None,
+                       {"data.geopf.fr": self.GEO, "overpass-api.de": OSError("429"), "overpass.private.coffee": self.OVERPASS})
+        self.assertEqual(len(result_of(out)["rows"]), 2)                     # ...la seconde répond
+        self.assertEqual([u.split("/api/")[0].split("//")[1] for u in run_step.calls[1:]],
+                         ["overpass-api.de", "overpass.private.coffee"])
+
     def test_empty_result_short_address_and_outage(self):
         self.assertIn("Aucune borne", result_of(self.lancer(overpass={"elements": []}))["note"])
         out = run_step("bornes-recharge.yaml", {"adresse.txt": "a"}, None, {})
         self.assertEqual(result_of(out)["title"], "Adresse trop courte")
         self.assertEqual(run_step.calls, [])
         out = run_step("bornes-recharge.yaml", {"adresse.txt": "Lyon"}, None,
-                       {"data.geopf.fr": self.GEO, "overpass-api.de": OSError("429")})
+                       {"data.geopf.fr": self.GEO, "overpass-api.de": OSError("429"),
+                        "overpass.private.coffee": OSError("x"), "ovp.dresel.systems": OSError("y")})
         self.assertEqual(result_of(out)["title"], "Service momentanément indisponible")
+        self.assertEqual(result_of(out)["note"].count("OSError"), 3)         # la cause de chaque échec est indiquée
         out = run_step("bornes-recharge.yaml", {"adresse.txt": "Lyon"}, None, {"data.geopf.fr": {"features": []}})
         self.assertEqual(result_of(out)["title"], "Adresse introuvable")
 
