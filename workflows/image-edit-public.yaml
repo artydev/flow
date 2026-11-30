@@ -3,12 +3,12 @@ name: image-edit-public
 category: Images
 description: >-
   Le visiteur choisit un effet (noir et blanc, sépia, peinture, vignette ou web) puis envoie une image ;
-  le serveur MCP distant « images_remote » la retouche et le visiteur reçoit un lien vers le résultat.
+  Pillow la retouche dans le portail et le visiteur reçoit un lien vers le résultat.
   Sûr pour l'accès public : le visiteur n'envoie jamais un chemin (l'image est validée, réduite et
   retrouvée par un identifiant aléatoire), les effets sont une liste fixe, le résultat est effacé
   après quelques minutes.
-  Prérequis : mcp.json avec l'entrée « images_remote » (voir mcp.images-remote.example), la variable
-  IMAGE_MCP_KEY, et FLOWPORTAL_PUBLIC_BASE_URL (ou RENDER_EXTERNAL_URL sur Render), en https.
+  Prérequis : Pillow (requirements.txt) et FLOWPORTAL_PUBLIC_BASE_URL (ou RENDER_EXTERNAL_URL sur Render),
+  en https. Aucun serveur MCP n'est nécessaire.
 
 steps:
 
@@ -30,41 +30,55 @@ steps:
     required: true
     save_as: tmp/public/{{run_id}}/image-id.txt
 
-  # ── 3. Vérifications et préparation des arguments ──────────────────────────
+  # ── 3. Vérifications, retouche (Pillow) et dépôt du résultat ───────────────
   # Les saisies arrivent par args (jamais collées dans le code). L'identifiant doit avoir la forme
-  # d'un jeton aléatoire ; le fichier est cherché dans le dossier fixe des envois.
-  - id: prepare
+  # d'un jeton aléatoire ; le fichier est cherché dans le dossier fixe des envois (déjà validé,
+  # orienté et réduit à l'envoi). Le résultat est écrit sous un nom aléatoire.
+  - id: retouche
     type: python
-    description: "Vérification de l'effet et de l'image, préparation de l'appel"
-    args: ["{{effet.output}}", "{{image.output}}", "{{run_id}}"]
+    description: "Retouche de l'image et publication du résultat"
+    args: ["{{effet.output}}", "{{image.output}}"]
+    timeout: 90
     code: |
-      import base64, json, os, re, sys, unicodedata
+      import json, os, re, secrets, sys, unicodedata
+      from PIL import Image, ImageFilter, ImageOps
 
-      raw_effect, upload_id, run_id = sys.argv[1], sys.argv[2], sys.argv[3]
+      raw_effect, upload_id = sys.argv[1], sys.argv[2]
 
       def norm(text):
           text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
           return " ".join(text.lower().split())
 
-      PRESETS = {
-          "noir et blanc": ("Noir et blanc", [{"filter": "greyscale"}]),
-          "sepia": ("Sépia", [{"filter": "sepia"}]),
-          "peinture": ("Peinture à l'huile", [{"filter": "oil_paint", "levels": 10, "brushSize": 3}]),
-          "vignette": ("Vignette", [{"filter": "resize", "width": 320}]),
-          "web": ("Web", [{"filter": "resize", "width": 1000}, {"filter": "sharpen", "sigma": 1}]),
-      }
       ALIASES = {"gris": "noir et blanc", "noir blanc": "noir et blanc", "nb": "noir et blanc",
                  "n&b": "noir et blanc", "greyscale": "noir et blanc", "grayscale": "noir et blanc",
                  "huile": "peinture", "peinture a l'huile": "peinture", "miniature": "vignette"}
+      LABELS = {"noir et blanc": "Noir et blanc", "sepia": "Sépia", "peinture": "Peinture à l'huile",
+                "vignette": "Vignette", "web": "Web"}
+
+      def apply(img, key):
+          if key == "noir et blanc":
+              return ImageOps.grayscale(img).convert("RGB")
+          if key == "sepia":
+              return ImageOps.colorize(ImageOps.grayscale(img), "#2b1a0a", "#f4e3c0")
+          if key == "peinture":
+              return img.filter(ImageFilter.MedianFilter(5)).filter(ImageFilter.SMOOTH)
+          if key == "vignette":
+              img = img.copy()
+              img.thumbnail((320, 320), Image.LANCZOS)
+              return img
+          img = img.copy()                                  # web
+          img.thumbnail((1000, 1000), Image.LANCZOS)
+          return img.filter(ImageFilter.UnsharpMask(radius=1, percent=80, threshold=2))
 
       key = norm(raw_effect)
       key = ALIASES.get(key, key)
-      if key not in PRESETS:
+      if key not in LABELS:
           sys.exit("Effet inconnu : choisissez noir et blanc, sépia, peinture, vignette ou web.")
       if not re.fullmatch(r"[A-Za-z0-9_-]{22}", upload_id):
           sys.exit("Identifiant d'image invalide.")
-      if not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", run_id):
-          sys.exit("Identifiant de lancement invalide.")
+      base = (os.environ.get("FLOWPORTAL_PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+      if not base.startswith("https://"):
+          sys.exit("FLOWPORTAL_PUBLIC_BASE_URL (adresse https du portail) n'est pas définie.")
 
       source = None
       for ext in (".jpg", ".png"):
@@ -75,68 +89,35 @@ steps:
       if source is None:
           sys.exit("Image introuvable ou expirée.")
 
-      label, operations = PRESETS[key]
-      with open(source, "rb") as handle:
-          data = handle.read()
-      arguments = {
-          "dataBase64": base64.b64encode(data).decode("ascii"),
-          "operations": operations,
-          "format": "png" if source.endswith(".png") else "jpg",
-          "quality": 85,
-      }
-      folder = os.path.join("tmp", "public", run_id)
-      os.makedirs(folder, exist_ok=True)
-      with open(os.path.join(folder, "args.json"), "w", encoding="utf-8") as handle:
-          json.dump(arguments, handle)
-      print(label)
-
-  # ── 4. Retouche par le serveur MCP distant ─────────────────────────────────
-  # arguments_file : l'image en base64 ne passe pas par la sortie d'une étape (journal, événements).
-  - id: edit
-    type: mcp_call
-    description: "Retouche de l'image (edit_image_data)"
-    server: images_remote
-    tool: edit_image_data
-    arguments_file: tmp/public/{{run_id}}/args.json
-    save_as: tmp/public/{{run_id}}/result.json
-    max_chars: 300
-    timeout: 90
-
-  # ── 5. Dépôt du résultat sous un nom aléatoire et lien pour le visiteur ────
-  - id: publish
-    type: python
-    description: "Publication du résultat"
-    args: ["{{run_id}}", "{{prepare.output}}"]
-    code: |
-      import base64, json, os, secrets, sys
-
-      run_id, label = sys.argv[1], sys.argv[2].strip()
-      base = (os.environ.get("FLOWPORTAL_PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
-      if not base.startswith("https://"):
-          sys.exit("FLOWPORTAL_PUBLIC_BASE_URL (adresse https du portail) n'est pas définie.")
-
-      with open(os.path.join("tmp", "public", run_id, "result.json"), encoding="utf-8") as handle:
-          result = json.load(handle)
-      ext = {"image/png": ".png", "image/webp": ".webp"}.get(result.get("mimeType"), ".jpg")
-      data = base64.b64decode(result["dataBase64"])
+      img = Image.open(source)
+      img.load()
+      alpha = img.getchannel("A") if "A" in img.getbands() else None
+      out = apply(img.convert("RGB"), key)
+      if alpha is not None:
+          out = out.convert("RGBA")
+          out.putalpha(alpha.resize(out.size, Image.LANCZOS))
 
       folder = os.path.join("tmp", "public", "results")
       os.makedirs(folder, exist_ok=True)
-      name = secrets.token_urlsafe(16) + ext
-      with open(os.path.join(folder, name), "wb") as handle:
-          handle.write(data)
+      suffix = ".png" if alpha is not None else ".jpg"
+      name = secrets.token_urlsafe(16) + suffix
+      target = os.path.join(folder, name)
+      if suffix == ".png":
+          out.save(target, "PNG", optimize=True)
+      else:
+          out.save(target, "JPEG", quality=85, optimize=True)
 
       card = {
           "title": "Image retouchée",
-          "rows": [["Effet", label],
-                   ["Dimensions", "%d x %d px" % (result["width"], result["height"])],
-                   ["Taille", "%d Ko" % (len(data) // 1024)]],
+          "rows": [["Effet", LABELS[key]],
+                   ["Dimensions", "%d x %d px" % out.size],
+                   ["Taille", "%d Ko" % max(1, os.path.getsize(target) // 1024)]],
           "note": "Le lien reste valable quelques minutes.",
           "link": {"label": "Voir l'image", "url": base + "/api/public/result/" + name},
       }
       print("FLOWPORTAL_RESULT=" + json.dumps(card, ensure_ascii=False))
 
-  # ── 6. Ménage : l'image envoyée et les fichiers du lancement ───────────────
+  # ── 4. Ménage : l'image envoyée et les fichiers du lancement ───────────────
   - id: menage
     type: python
     description: "Suppression de l'image envoyée et des fichiers intermédiaires"
