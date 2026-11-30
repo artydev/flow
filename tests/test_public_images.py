@@ -258,3 +258,118 @@ class UploadRouteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAVE_PIL, "Pillow requis")
+class EditorStoreTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.now = [1000.0]
+        self.images = pi.PublicImages(Path(self._tmp.name), ttl=60, editor_ttl=600, editor_max_pixels=1_000_000,
+                                      clock=lambda: self.now[0])
+        self.sid = "S" * 22
+        self.path = self.images.editor / (self.sid + ".jpg")
+        Image.new("RGB", (200, 100), (10, 120, 200)).save(self.path, "JPEG")
+
+    def test_lookup_requires_a_well_formed_identifier(self):
+        self.assertEqual(self.images.editor_file(self.sid), self.path)
+        for bad in ("", "short", "../../app", "S" * 21, "S" * 23, None, 5):
+            self.assertIsNone(self.images.editor_file(bad), repr(bad))
+
+    def test_session_outlives_uploads_and_is_extended_by_use(self):
+        import os
+        os.utime(self.path, (1000.0, 1000.0))
+        self.now[0] = 1000.0 + 500
+        self.assertEqual(self.images.editor_file(self.sid), self.path)     # < editor_ttl : gardée, et prolongée
+        self.assertGreater(self.path.stat().st_mtime, 1000.0)
+        os.utime(self.path, (1000.0, 1000.0))
+        self.now[0] = 1000.0 + 601
+        self.assertIsNone(self.images.editor_file(self.sid))                # > editor_ttl : balayée
+        self.assertFalse(self.path.exists())
+
+    def test_sweep_keeps_the_editor_folder_itself(self):
+        self.now[0] += 100_000
+        self.images.sweep()
+        self.assertTrue(self.images.editor.is_dir())
+
+    def test_render_and_export(self):
+        body, mime, w, h = self.images.editor_render(self.path, [{"op": "crop", "x": 0, "y": 0, "w": 50, "h": 100}], fmt="png")
+        self.assertEqual((mime, w, h), ("image/png", 100, 100))
+        Image.open(io.BytesIO(body)).load()
+
+    def test_render_refuses_oversized_and_unknown_operations(self):
+        import image_editor_core as core
+        with self.assertRaises(core.BadOps):
+            self.images.editor_render(self.path, [{"op": "resize", "pct": 400}, {"op": "resize", "pct": 400}])
+        with self.assertRaises(core.BadOps):
+            self.images.editor_render(self.path, [{"op": "rm"}])
+
+    def test_render_is_refused_when_two_edits_are_already_running(self):
+        self.assertTrue(self.images._slots.acquire(blocking=False))
+        self.assertTrue(self.images._slots.acquire(blocking=False))
+        try:
+            with self.assertRaises(pi.ImageRefused) as cm:
+                self.images.editor_render(self.path, [])
+            self.assertEqual(cm.exception.status, 503)
+        finally:
+            self.images._slots.release()
+            self.images._slots.release()
+        self.images.editor_render(self.path, [])                            # les places sont rendues
+
+
+@unittest.skipUnless(HAVE_PIL and HAVE_FASTAPI, "Pillow et FastAPI requis")
+class EditorRouteTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.images = pi.PublicImages(Path(self._tmp.name), editor_max_pixels=1_000_000)
+        self.app, self.public = make_public(images=self.images)
+        self.client = TestClient(fp_api.create_app(token=TOKEN, manage_agent=False, public=self.public))
+        self.sid = "E" * 22
+        Image.new("RGB", (300, 200), (200, 30, 30)).save(self.images.editor / (self.sid + ".jpg"), "JPEG")
+        self.base = f"/api/public/editor/{self.sid}"
+
+    def test_page_is_served_without_token_with_a_strict_policy(self):
+        r = self.client.get(self.base + "/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("text/html", r.headers["content-type"])
+        self.assertIn("default-src 'none'", r.headers["content-security-policy"])
+        self.assertIn("frame-ancestors 'none'", r.headers["content-security-policy"])
+        self.assertEqual(r.headers["x-content-type-options"], "nosniff")
+        self.assertIn('fetch("render"', r.text)                      # URLs relatives : fonctionne sous /api/public/editor/<id>/
+
+    def test_slashless_url_redirects_to_the_slash_form(self):
+        r = self.client.get(self.base, follow_redirects=False)
+        self.assertEqual((r.status_code, r.headers["location"]), (307, self.base + "/"))
+
+    def test_info_render_and_export(self):
+        info = self.client.get(self.base + "/info").json()
+        self.assertEqual((info["width"], info["height"], info["public"]), (300, 200, True))
+        r = self.client.post(self.base + "/render", json={"ops": [{"op": "rotate", "deg": 90}]})
+        self.assertEqual((r.status_code, r.headers["x-size"]), (200, "200x300"))
+        r = self.client.post(self.base + "/export", json={"ops": [], "format": "webp", "quality": 70})
+        self.assertEqual((r.status_code, r.headers["content-type"]), (200, "image/webp"))
+
+    def test_unknown_malformed_and_traversal_sessions_are_404(self):
+        for sid in ("A" * 22, "..%2F..%2Fapp.py", "x", "E" * 21):
+            self.assertEqual(self.client.get(f"/api/public/editor/{sid}/").status_code, 404, sid)
+            self.assertIn(self.client.post(f"/api/public/editor/{sid}/render", json={}).status_code, (404, 405), sid)
+
+    def test_bad_requests_are_400_or_413_never_500(self):
+        for body in ({"ops": [{"op": "nope"}]}, {"ops": 5}, {"ops": [{"op": "blur", "radius": 999}]}):
+            self.assertEqual(self.client.post(self.base + "/render", json=body).status_code, 400, body)
+        r = self.client.post(self.base + "/render", content=b"{not json")
+        self.assertEqual(r.status_code, 400)
+        r = self.client.post(self.base + "/render", content=b'{"ops":[],"pad":"' + b"x" * 200_000 + b'"}')
+        self.assertEqual(r.status_code, 413)
+
+    def test_no_editor_routes_without_public_images(self):
+        public = make_public()[1]
+        client = TestClient(fp_api.create_app(token=TOKEN, manage_agent=False, public=public))
+        self.assertEqual(client.get(self.base + "/").status_code, 404)
+
+    def test_workflow_is_checked_by_the_engine(self):
+        from engine import WorkflowEngine
+        eng = WorkflowEngine(str(ROOT / "workflows" / "image-editor-public.yaml"))
+        self.assertEqual([s["id"] for s in eng.wf["steps"]], ["image", "session", "menage"])
