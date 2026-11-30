@@ -1,0 +1,132 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Bornes de recharge près de chez moi"
+category: Transports
+description: >-
+  Les bornes de recharge pour véhicules électriques les plus proches d'une adresse, dans un rayon de 5 km, avec
+  la distance, les types de prises, la puissance et le tarif quand ils sont connus. Source : OpenStreetMap
+  (API Overpass, ODbL), publique, sans clé ; adresse géocodée par la Géoplateforme de l'IGN. Les données sont
+  saisies par des contributeurs : elles peuvent être incomplètes. Aucun prérequis : pas de serveur MCP, pas d'agent.
+
+steps:
+
+  - id: adresse
+    type: user_input
+    description: "Adresse ou ville de départ"
+    prompt: "Autour de quelle adresse ou ville ? (ex : Lyon, 10 rue de la Paix Paris)"
+    default: "Lyon"
+    required: true
+    save_as: output/{{run_id}}/adresse.txt
+
+  # La saisie est lue dans un fichier et jamais collée dans le code. Seules les coordonnées renvoyées par le
+  # géocodeur (converties en nombres) entrent dans la requête Overpass.
+  - id: resultat
+    type: python
+    description: "Recherche des bornes de recharge"
+    code: |
+      import json, math, pathlib, re, urllib.parse, urllib.request
+
+      def sortie(titre, lignes, note="", lien=None):
+          data = {"title": titre, "rows": lignes, "note": note}
+          if lien:
+              data["link"] = lien
+          print("FLOWPORTAL_RESULT=" + json.dumps(data, ensure_ascii=False))
+
+      def get(url):
+          requete = urllib.request.Request(url, headers={"User-Agent": "FlowPortal/1.0 (+https://github.com/artydev/flow)"})
+          with urllib.request.urlopen(requete, timeout=30) as r:
+              return json.load(r)
+
+      NOTE = ("Données © contributeurs OpenStreetMap (ODbL), via Overpass : elles peuvent être incomplètes ou "
+              "périmées, à vérifier sur place.")
+      RAYON = 5000
+      PRISES = [("socket:type2_combo", "CCS"), ("socket:chademo", "CHAdeMO"), ("socket:type2", "Type 2"),
+                ("socket:type1", "Type 1"), ("socket:schuko", "Prise domestique"), ("socket:tesla_supercharger", "Tesla")]
+
+      adresse = pathlib.Path('output/{{run_id}}/adresse.txt').read_text(encoding='utf-8').strip()
+      if len(adresse) < 2:
+          sortie("Adresse trop courte", [], "Saisissez une ville ou une adresse.")
+          raise SystemExit(0)
+
+      try:
+          geo = get("https://data.geopf.fr/geocodage/search?" + urllib.parse.urlencode({"q": adresse, "limit": 1}))
+          trouve = (geo.get("features") or [None])[0]
+          if not trouve:
+              sortie("Adresse introuvable", [], "Vérifiez l'orthographe ou précisez la commune.")
+              raise SystemExit(0)
+          lon, lat = float(trouve["geometry"]["coordinates"][0]), float(trouve["geometry"]["coordinates"][1])
+          libelle = (trouve.get("properties") or {}).get("label") or adresse
+          requete = '[out:json][timeout:20];nwr["amenity"="charging_station"](around:{},{:.6f},{:.6f});out center tags;'.format(RAYON, lat, lon)
+          donnees = get("https://overpass-api.de/api/interpreter?" + urllib.parse.urlencode({"data": requete}))
+      except SystemExit:
+          raise
+      except Exception:
+          sortie("Service momentanément indisponible", [], "Le service de cartographie est surchargé ou injoignable. Réessayez dans une minute.")
+          raise SystemExit(0)
+
+      def km(lat2, lon2):
+          p1, p2 = math.radians(lat), math.radians(lat2)
+          a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon) / 2) ** 2
+          return 6371 * 2 * math.asin(math.sqrt(a))
+
+      def puissance(tags):                       # plus forte puissance annoncée, en kW
+          meilleure = 0.0
+          for cle, valeur in tags.items():
+              if cle.startswith("socket:") and cle.endswith(":output"):
+                  m = re.match(r"\s*(\d+(?:[.,]\d+)?)\s*(kw|w)?", str(valeur).lower())
+                  if m:
+                      valeur_num = float(m.group(1).replace(",", "."))
+                      en_watts = m.group(2) == "w" or (m.group(2) is None and valeur_num >= 1000)   # sans unité : ≥ 1000 = watts
+                      kw = valeur_num / (1000 if en_watts else 1)
+                      meilleure = max(meilleure, kw)
+          return meilleure
+
+      bornes = []
+      for element in (donnees.get("elements") or [])[:2000]:
+          tags = element.get("tags") or {}
+          if str(tags.get("access", "")).lower() in ("private", "no"):
+              continue
+          centre = element.get("center") or element
+          try:
+              y, x = float(centre["lat"]), float(centre["lon"])
+          except (KeyError, TypeError, ValueError):
+              continue
+          bornes.append((km(y, x), y, x, tags))
+      bornes.sort(key=lambda b: b[0])
+
+      titre = "Bornes de recharge autour de {}".format(libelle)
+      if not bornes:
+          sortie(titre, [], "Aucune borne répertoriée dans un rayon de 5 km. " + NOTE)
+          raise SystemExit(0)
+
+      lignes, lien = [], None
+      for distance, y, x, tags in bornes[:5]:
+          nom = str(tags.get("name") or tags.get("operator") or tags.get("brand") or "Borne de recharge").strip()
+          morceaux = [nom]
+          if tags.get("operator") and str(tags.get("operator")).strip() != nom:
+              morceaux.append(str(tags["operator"]).strip())
+          prises = [libelle_prise for cle, libelle_prise in PRISES if tags.get(cle) not in (None, "", "no")]
+          if prises:
+              morceaux.append(" / ".join(prises))
+          kw = puissance(tags)
+          if kw:
+              morceaux.append("jusqu'à {} kW".format(("{:.0f}" if kw == int(kw) else "{:.1f}").format(kw).replace(".", ",")))
+          if re.fullmatch(r"\d{1,3}", str(tags.get("capacity", ""))):
+              morceaux.append("{} point{} de charge".format(tags["capacity"], "" if tags["capacity"] == "1" else "s"))
+          frais = str(tags.get("fee", "")).lower()
+          if frais in ("yes", "no"):
+              morceaux.append("payant" if frais == "yes" else "gratuit")
+          if str(tags.get("access", "")).lower() == "customers":
+              morceaux.append("réservé aux clients")
+          rue = " ".join(str(tags.get(k)) for k in ("addr:housenumber", "addr:street") if tags.get(k))
+          if rue:
+              morceaux.append(rue)
+          lignes.append(["{} km".format("{:.1f}".format(distance).replace(".", ",")), " · ".join(morceaux)])
+          if lien is None:
+              lien = {"label": "Voir la plus proche sur la carte",
+                      "url": "https://www.openstreetmap.org/?mlat={0:.6f}&mlon={1:.6f}#map=17/{0:.6f}/{1:.6f}".format(y, x)}
+      sortie(titre, lignes, NOTE, lien)
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Recherche terminée pour « {{adresse.output}} »."

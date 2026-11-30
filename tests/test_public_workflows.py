@@ -340,6 +340,58 @@ class EpargneTests(unittest.TestCase):
         self.assertEqual(len(public_event_for(out)), 1)
 
 
+class BornesTests(unittest.TestCase):
+    GEO = {"features": [{"geometry": {"type": "Point", "coordinates": [3.0905, 49.2567]},
+                         "properties": {"label": "Villers-Cotterêts"}}]}
+    OVERPASS = {"elements": [
+        {"type": "node", "lat": 49.2700, "lon": 3.0900, "tags": {"amenity": "charging_station", "name": "Parking Mairie",
+         "operator": "Ma Borne", "socket:type2": "2", "socket:type2:output": "22 kW", "capacity": "2", "fee": "yes",
+         "addr:housenumber": "3", "addr:street": "Rue du Test"}},
+        {"type": "way", "center": {"lat": 49.2570, "lon": 3.0910}, "tags": {"amenity": "charging_station",
+         "operator": "Rapide SA", "socket:type2_combo": "4", "socket:type2_combo:output": "150000", "capacity": "1"}},
+        {"type": "node", "lat": 49.2568, "lon": 3.0906, "tags": {"amenity": "charging_station", "access": "private"}},
+        {"type": "node", "tags": {"amenity": "charging_station"}},
+    ]}
+
+    def lancer(self, adresse="Villers-Cotterêts", overpass=None):
+        return run_step("bornes-recharge.yaml", {"adresse.txt": adresse}, None,
+                        {"data.geopf.fr": self.GEO, "overpass-api.de": self.OVERPASS if overpass is None else overpass})
+
+    def test_nearest_first_private_and_broken_entries_skipped_details_shown(self):
+        out = self.lancer()
+        data = result_of(out)
+        self.assertEqual(len(data["rows"]), 2)                               # privée et sans position écartées
+        premiere, seconde = data["rows"]
+        self.assertRegex(premiere[0], r"^0,\d km$")
+        self.assertIn("Rapide SA", premiere[1])
+        self.assertIn("CCS", premiere[1])
+        self.assertIn("jusqu'à 150 kW", premiere[1])                         # sortie en watts convertie
+        self.assertIn("1 point de charge", premiere[1])
+        self.assertIn("Parking Mairie", seconde[1])
+        for attendu in ("Type 2", "jusqu'à 22 kW", "2 points de charge", "payant", "3 Rue du Test"):
+            self.assertIn(attendu, seconde[1])
+        self.assertIn("OpenStreetMap", data["note"])
+        self.assertTrue(data["link"]["url"].startswith("https://www.openstreetmap.org/?mlat=49.257"))
+        self.assertEqual(len(public_event_for(out)), 1)
+
+    def test_overpass_query_uses_geocoded_numbers_and_identifies_the_app(self):
+        self.lancer("x'; out;//")
+        url = urllib.parse.unquote_plus(run_step.calls[1])
+        self.assertIn('(around:5000,49.256700,3.090500)', url)
+        self.assertNotIn("x'", url)                                           # la saisie n'entre jamais dans la requête
+
+    def test_empty_result_short_address_and_outage(self):
+        self.assertIn("Aucune borne", result_of(self.lancer(overpass={"elements": []}))["note"])
+        out = run_step("bornes-recharge.yaml", {"adresse.txt": "a"}, None, {})
+        self.assertEqual(result_of(out)["title"], "Adresse trop courte")
+        self.assertEqual(run_step.calls, [])
+        out = run_step("bornes-recharge.yaml", {"adresse.txt": "Lyon"}, None,
+                       {"data.geopf.fr": self.GEO, "overpass-api.de": OSError("429")})
+        self.assertEqual(result_of(out)["title"], "Service momentanément indisponible")
+        out = run_step("bornes-recharge.yaml", {"adresse.txt": "Lyon"}, None, {"data.geopf.fr": {"features": []}})
+        self.assertEqual(result_of(out)["title"], "Adresse introuvable")
+
+
 class FeriesTests(unittest.TestCase):
     def feries(self, annee):
         return rows_of("jours-feries.yaml", {"annee.txt": annee})
@@ -392,7 +444,7 @@ class OuvresTests(unittest.TestCase):
 
 class CategoryDeclaredTests(unittest.TestCase):
     PUBLICS = ["carte-lieu", "commune-code-postal", "recherche-entreprise", "risques-adresse", "carburant-moins-cher",
-               "calcul-tva", "mensualite-pret", "epargne-interets-composes", "jours-feries", "jours-ouvres"]
+               "calcul-tva", "mensualite-pret", "epargne-interets-composes", "jours-feries", "jours-ouvres", "bornes-recharge"]
 
     def test_every_public_workflow_declares_a_short_category(self):
         for name in self.PUBLICS:
