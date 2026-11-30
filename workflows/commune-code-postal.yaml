@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: commune-code-postal
+description: >-
+  Trouve la ou les communes d'un code postal (nom, code INSEE, population, département, région).
+  Source : API Géo (geo.api.gouv.fr), publique, sans clé. Aucun prérequis : pas de serveur MCP, pas d'agent.
+
+steps:
+
+  - id: saisie
+    type: user_input
+    description: "Saisie du code postal"
+    prompt: "Quel code postal ? (5 chiffres, ex : 69001)"
+    default: "69001"
+    required: true
+    save_as: output/{{run_id}}/code_postal.txt
+
+  # La saisie est lue dans un fichier et jamais collée dans le code : un texte saisi ne peut pas être exécuté.
+  - id: resultat
+    type: python
+    description: "Recherche des communes du code postal"
+    code: |
+      import json, pathlib, re, urllib.parse, urllib.request
+
+      def sortie(titre, lignes, note=""):
+          print("FLOWPORTAL_RESULT=" + json.dumps({"title": titre, "rows": lignes, "note": note}, ensure_ascii=False))
+
+      code = pathlib.Path('output/{{run_id}}/code_postal.txt').read_text(encoding='utf-8').strip()
+      if not re.fullmatch(r"\d{5}", code):
+          sortie("Code postal invalide", [], "Un code postal français compte 5 chiffres, par exemple 69001.")
+          raise SystemExit(0)
+
+      url = "https://geo.api.gouv.fr/communes?" + urllib.parse.urlencode(
+          {"codePostal": code, "fields": "nom,code,population,departement,region", "format": "json"})
+      try:
+          with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "FlowPortal"}), timeout=10) as r:
+              communes = json.load(r)
+      except Exception:
+          sortie("Service momentanément indisponible", [], "Réessayez dans un instant.")
+          raise SystemExit(0)
+
+      if not communes:
+          sortie("Code postal " + code, [], "Aucune commune trouvée pour ce code postal.")
+          raise SystemExit(0)
+
+      lignes = []
+      for c in communes[:10]:
+          dep = c.get("departement") or {}
+          reg = c.get("region") or {}
+          pop = c.get("population")
+          morceaux = ["INSEE " + str(c.get("code", "?"))]
+          if isinstance(pop, int):
+              morceaux.append("{:,} habitants".format(pop).replace(",", " "))
+          if dep.get("nom"):
+              morceaux.append("{} ({})".format(dep["nom"], dep.get("code", "?")))
+          if reg.get("nom"):
+              morceaux.append(reg["nom"])
+          lignes.append([c.get("nom", "?"), " · ".join(morceaux)])
+      sortie("Code postal " + code, lignes, "Source : API Géo (geo.api.gouv.fr).")
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Recherche terminée pour « {{saisie.output}} »."

@@ -1,0 +1,75 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: risques-adresse
+description: >-
+  Les risques naturels et technologiques connus à une adresse française (inondation, séisme, radon, argiles…).
+  Sources : Géoplateforme de l'IGN (géocodage) et Géorisques (BRGM), publiques, sans clé.
+  Information indicative : ce n'est pas l'état des risques officiel. Aucun prérequis : pas de MCP, pas d'agent.
+
+steps:
+
+  - id: saisie
+    type: user_input
+    description: "Saisie de l'adresse"
+    prompt: "Quelle adresse ? (ex : 18 rue de la République, Lyon)"
+    default: "18 rue de la République, Lyon"
+    required: true
+    save_as: output/{{run_id}}/adresse.txt
+
+  - id: resultat
+    type: python
+    description: "Géocodage puis recherche des risques"
+    code: |
+      import json, pathlib, urllib.parse, urllib.request
+
+      NOTE = "Information indicative (Géorisques, BRGM). L'état des risques officiel s'obtient sur errial.georisques.gouv.fr."
+
+      def sortie(titre, lignes, note="", lien=None):
+          data = {"title": titre, "rows": lignes, "note": note}
+          if lien:
+              data["link"] = lien
+          print("FLOWPORTAL_RESULT=" + json.dumps(data, ensure_ascii=False))
+
+      def get(url):
+          with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "FlowPortal"}), timeout=10) as r:
+              return json.load(r)
+
+      adresse = pathlib.Path('output/{{run_id}}/adresse.txt').read_text(encoding='utf-8').strip()
+      if len(adresse) < 3:
+          sortie("Adresse trop courte", [], "Saisissez une adresse, par exemple « 18 rue de la République, Lyon ».")
+          raise SystemExit(0)
+
+      try:
+          geo = get("https://data.geopf.fr/geocodage/search?" + urllib.parse.urlencode({"q": adresse, "limit": 1}))
+          trouve = (geo.get("features") or [None])[0]
+          if not trouve:
+              sortie("Adresse introuvable", [], "Vérifiez l'orthographe ou précisez la commune.")
+              raise SystemExit(0)
+          lon, lat = trouve["geometry"]["coordinates"][:2]
+          libelle = (trouve.get("properties") or {}).get("label") or adresse
+          rapport = get("https://georisques.gouv.fr/api/v1/resultats_rapport_risque?" + urllib.parse.urlencode({"latlon": "{},{}".format(lon, lat)}))
+      except SystemExit:
+          raise
+      except Exception:
+          sortie("Service momentanément indisponible", [], "Réessayez dans un instant.")
+          raise SystemExit(0)
+
+      lignes = []
+      for groupe in ("risquesNaturels", "risquesTechnologiques"):
+          for risque in (rapport.get(groupe) or {}).values():
+              if isinstance(risque, dict) and risque.get("present"):
+                  statut = risque.get("libelleStatutAdresse") or risque.get("libelleStatutCommune") or "présent"
+                  lignes.append([risque.get("libelle") or "?", str(statut).replace("Risque ", "")])
+
+      lien = None
+      url = str(rapport.get("url") or "")
+      if url.startswith("https://www.georisques.gouv.fr/"):
+          lien = {"label": "Rapport complet Géorisques", "url": url}
+      if not lignes:
+          sortie("Risques à " + libelle, [], "Aucun risque recensé à cette adresse. " + NOTE, lien)
+      else:
+          sortie("Risques à " + libelle, lignes, NOTE, lien)
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Recherche terminée pour « {{saisie.output}} »."
