@@ -1,0 +1,149 @@
+"""public_access.py — accès anonyme restreint : lancer certains workflows, rien d'autre.
+
+Sur un portail hébergé, les visiteurs sans jeton peuvent seulement :
+  - voir la liste des workflows déclarés publics (FLOWPORTAL_PUBLIC_WORKFLOWS) ;
+  - en lancer un, répondre à sa question (étape user_input) et recevoir le lien de la carte à ouvrir.
+
+Ils n'ont accès ni à l'éditeur, ni à l'historique, ni aux fichiers, ni aux événements du moteur : ils ne
+reçoivent qu'une version filtrée de leur propre lancement (publiée sur un second EventHub, avec un jeton
+secret propre à chaque lancement). Garde-fous : un seul lancement à la fois, limite par adresse IP et par
+heure, durée maximale d'un lancement, workflows exigeant une validation humaine arrêtés.
+"""
+
+from __future__ import annotations
+
+import re
+import secrets
+import threading
+import time
+from collections import defaultdict, deque
+
+OPEN_MARKER = re.compile(r"^FLOWPORTAL_OPEN=(https://\S+)\s*$", re.M)
+MAX_ANSWER = 200
+WINDOW_SECONDS = 3600
+
+
+class PublicAccess:
+    """Politique d'accès anonyme. `app_module` est app.py (ou un double de test)."""
+
+    def __init__(self, app_module, public_hub, workflows, per_hour: int = 10, run_seconds: int = 120,
+                 clock=time.time):
+        self.app = app_module
+        self.hub = public_hub                       # EventHub des événements filtrés (jamais ceux du moteur)
+        self.workflows = frozenset(w.strip() for w in workflows if w and w.strip())
+        self.per_hour = max(1, int(per_hour))
+        self.run_seconds = max(5, int(run_seconds))
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._active: str | None = None             # jeton du lancement anonyme en cours
+        self._timer: threading.Timer | None = None
+        self._starts: dict = defaultdict(deque)     # ip → horodatages des lancements
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.workflows)
+
+    # ── liste ────────────────────────────────────────────────────────────────
+    def list_workflows(self) -> list:
+        items = []
+        for filename in sorted(self.workflows):
+            try:
+                card = self.app.PORTAL.card(filename)
+            except Exception:                       # noqa: BLE001 — fichier absent ou illisible : non proposé
+                continue
+            if card.get("error") or not card.get("ready"):
+                continue
+            text = (card.get("summary") or card.get("description") or "").strip()
+            items.append({"filename": filename, "title": card.get("title") or filename, "summary": text[:240]})
+        return items
+
+    # ── lancement ────────────────────────────────────────────────────────────
+    def _rate_limited(self, ip: str) -> bool:
+        now = self._clock()
+        recent = self._starts[ip]
+        while recent and now - recent[0] > WINDOW_SECONDS:
+            recent.popleft()
+        return len(recent) >= self.per_hour
+
+    def start(self, ip: str, filename: str) -> dict:
+        if filename not in self.workflows:
+            return {"ok": False, "error": "Ce workflow n'est pas public.", "status": 403}
+        with self._lock:
+            if self._rate_limited(ip):
+                return {"ok": False, "error": "Trop de lancements : réessayez plus tard.", "status": 429}
+            if self._active is not None or self.app._run_busy.is_set():
+                return {"ok": False, "error": "Un lancement est déjà en cours : réessayez dans un instant.",
+                        "status": 409}
+            token = secrets.token_urlsafe(16)
+            self._active = token                    # avant le lancement : on voit aussi ses premiers événements
+            result = self.app.portal_run(filename)
+            if not result.get("ok"):
+                self._active = None
+                return {"ok": False, "error": result.get("error") or "Lancement impossible.", "status": 409}
+            self._starts[ip].append(self._clock())
+            self._timer = threading.Timer(self.run_seconds, self._expire, args=(token,))
+            self._timer.daemon = True
+            self._timer.start()
+        return {"ok": True, "token": token}
+
+    def answer(self, token: str, text: str) -> dict:
+        text = str(text or "").strip()
+        if not text or len(text) > MAX_ANSWER:
+            return {"ok": False, "error": f"Saisie vide ou trop longue (max {MAX_ANSWER} caractères).", "status": 400}
+        with self._lock:
+            if not token or token != self._active:
+                return {"ok": False, "error": "Lancement inconnu ou terminé.", "status": 404}
+        return self.app.submit_input(text)
+
+    def cancel(self, token: str) -> dict:
+        with self._lock:
+            if not token or token != self._active:
+                return {"ok": False, "error": "Lancement inconnu ou terminé.", "status": 404}
+        self.app.portal_stop()
+        self._finish(token, {"type": "error", "message": "Lancement annulé."})
+        return {"ok": True}
+
+    # ── événements du moteur → événements publics ───────────────────────────
+    def on_engine_event(self, event: dict) -> None:
+        """Écouteur du hub du moteur. Seuls l'invite de saisie, le lien à ouvrir et l'état final sortent."""
+        token = self._active
+        if token is None or not isinstance(event, dict):
+            return
+        kind = event.get("type")
+        if kind == "user_input_required":
+            self.hub.publish({"token": token, "type": "input", "prompt": str(event.get("prompt") or "")[:300],
+                              "default": str(event.get("default") or "")[:MAX_ANSWER]})
+        elif kind == "step_done" and isinstance(event.get("output"), str):
+            found = OPEN_MARKER.search(event["output"])
+            if found:
+                self.hub.publish({"token": token, "type": "open", "url": found.group(1)})
+        elif kind == "workflow_done":
+            self._finish(token, {"type": "done"})
+        elif kind in ("workflow_error", "workflow_cancelled"):
+            self._finish(token, {"type": "error", "message": "Le lancement a échoué."})
+        elif kind == "human_approval_required":     # personne ne peut valider côté public : on arrête
+            self.app.portal_stop()
+            self._finish(token, {"type": "error", "message": "Ce workflow demande une validation : non disponible."})
+
+    def _finish(self, token: str, event: dict) -> None:
+        with self._lock:
+            if token != self._active:
+                return
+            self._active = None
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+        self.hub.publish({"token": token, **event})
+
+    def _expire(self, token: str) -> None:
+        if token == self._active:
+            self.app.portal_stop()
+            self._finish(token, {"type": "error", "message": "Délai dépassé : lancement arrêté."})
+
+
+def client_ip(headers, peer: str) -> str:
+    """Adresse du visiteur. Derrière le proxy de l'hébergeur, la dernière valeur de X-Forwarded-For est celle
+    qu'il a ajoutée lui-même (les valeurs précédentes peuvent être inventées par le client)."""
+    forwarded = headers.get("x-forwarded-for", "")
+    parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+    return parts[-1] if parts else (peer or "?")
