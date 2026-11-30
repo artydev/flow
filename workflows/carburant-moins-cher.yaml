@@ -1,0 +1,118 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: carburant-moins-cher
+description: >-
+  Les stations les moins chères autour d'une adresse pour un carburant (Gazole, SP95, SP98, E10, E85, GPLc),
+  dans un rayon de 10 km. Source : prix des carburants en France, flux instantané (data.economie.gouv.fr,
+  Licence Ouverte), publique, sans clé ; adresse géocodée par la Géoplateforme de l'IGN.
+  Aucun prérequis : pas de serveur MCP, pas d'agent. Prix communiqués par les stations : à vérifier sur place.
+
+steps:
+
+  - id: adresse
+    type: user_input
+    description: "Adresse ou ville de départ"
+    prompt: "Autour de quelle adresse ou ville ? (ex : Lyon, 10 rue de la Paix Paris)"
+    default: "Lyon"
+    required: true
+    save_as: output/{{run_id}}/adresse.txt
+
+  - id: carburant
+    type: user_input
+    description: "Carburant recherché"
+    prompt: "Quel carburant ? (Gazole, SP95, SP98, E10, E85 ou GPLc)"
+    default: "Gazole"
+    required: true
+    save_as: output/{{run_id}}/carburant.txt
+
+  # Les saisies sont lues dans des fichiers et jamais collées dans le code ; le carburant est ramené à une liste
+  # fermée avant d'entrer dans la requête, l'adresse est encodée.
+  - id: resultat
+    type: python
+    description: "Recherche des stations les moins chères"
+    code: |
+      import json, math, pathlib, urllib.parse, urllib.request
+
+      def sortie(titre, lignes, note="", lien=None):
+          data = {"title": titre, "rows": lignes, "note": note}
+          if lien:
+              data["link"] = lien
+          print("FLOWPORTAL_RESULT=" + json.dumps(data, ensure_ascii=False))
+
+      def get(url):
+          with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "FlowPortal"}), timeout=12) as r:
+              return json.load(r)
+
+      NOTE = "Source : prix-carburants.gouv.fr (Licence Ouverte). Prix communiqués par les stations, à vérifier sur place."
+      CARBURANTS = {"gazole": "gazole", "diesel": "gazole", "sp95": "sp95", "sp98": "sp98", "e10": "e10",
+                    "sp95-e10": "e10", "e85": "e85", "gplc": "gplc", "gpl": "gplc"}
+      NOMS = {"gazole": "Gazole", "sp95": "SP95", "sp98": "SP98", "e10": "E10", "e85": "E85", "gplc": "GPLc"}
+
+      adresse = pathlib.Path('output/{{run_id}}/adresse.txt').read_text(encoding='utf-8').strip()
+      brut = pathlib.Path('output/{{run_id}}/carburant.txt').read_text(encoding='utf-8').strip().lower().replace(" ", "")
+      fuel = CARBURANTS.get(brut)
+      if len(adresse) < 2:
+          sortie("Adresse trop courte", [], "Saisissez une ville ou une adresse.")
+          raise SystemExit(0)
+      if not fuel:
+          sortie("Carburant inconnu", [], "Choisissez parmi : Gazole, SP95, SP98, E10, E85, GPLc.")
+          raise SystemExit(0)
+
+      try:
+          geo = get("https://data.geopf.fr/geocodage/search?" + urllib.parse.urlencode({"q": adresse, "limit": 1}))
+          trouve = (geo.get("features") or [None])[0]
+          if not trouve:
+              sortie("Adresse introuvable", [], "Vérifiez l'orthographe ou précisez la commune.")
+              raise SystemExit(0)
+          lon, lat = float(trouve["geometry"]["coordinates"][0]), float(trouve["geometry"]["coordinates"][1])
+          libelle = (trouve.get("properties") or {}).get("label") or adresse
+          champ = fuel + "_prix"
+          requete = {
+              "where": "within_distance(geom, geom'POINT({} {})', 10km) AND {} is not null".format(lon, lat, champ),
+              "order_by": champ,
+              "limit": 5,
+              "select": "adresse,ville,cp,geom,{},{}_maj".format(champ, fuel),
+          }
+          donnees = get("https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/"
+                        "prix-des-carburants-en-france-flux-instantane-v2/records?" + urllib.parse.urlencode(requete))
+      except SystemExit:
+          raise
+      except Exception:
+          sortie("Service momentanément indisponible", [], "Réessayez dans un instant.")
+          raise SystemExit(0)
+
+      def km(lat2, lon2):
+          p1, p2 = math.radians(lat), math.radians(lat2)
+          a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon) / 2) ** 2
+          return 6371 * 2 * math.asin(math.sqrt(a))
+
+      stations = donnees.get("results") or []
+      titre = "{} les moins chers autour de {}".format(NOMS[fuel], libelle)
+      if not stations:
+          sortie(titre, [], "Aucune station avec un prix pour ce carburant dans un rayon de 10 km. " + NOTE)
+          raise SystemExit(0)
+
+      lignes, lien = [], None
+      for s in stations[:5]:
+          try:
+              prix = float(s.get(champ))
+          except (TypeError, ValueError):
+              continue
+          geom = s.get("geom") or {}
+          detail = ", ".join(x for x in (str(s.get("adresse") or "").title(), "{} {}".format(s.get("cp") or "", str(s.get("ville") or "").title()).strip()) if x)
+          try:
+              detail += " · {:.1f} km".format(km(float(geom["lat"]), float(geom["lon"])))
+              if lien is None:
+                  lien = {"label": "Voir la moins chère sur la carte",
+                          "url": "https://www.openstreetmap.org/?mlat={0:.6f}&mlon={1:.6f}#map=16/{0:.6f}/{1:.6f}".format(float(geom["lat"]), float(geom["lon"]))}
+          except (KeyError, TypeError, ValueError):
+              pass
+          maj = str(s.get(fuel + "_maj") or "")[:10]
+          if maj:
+              detail += " · prix du " + maj
+          lignes.append(["{:.3f} €/L".format(prix).replace(".", ","), detail])
+      sortie(titre, lignes, NOTE, lien)
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Recherche terminée pour « {{adresse.output}} » ({{carburant.output}})."
