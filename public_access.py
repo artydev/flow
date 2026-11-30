@@ -55,8 +55,9 @@ class PublicAccess:
     """Politique d'accès anonyme. `app_module` est app.py (ou un double de test)."""
 
     def __init__(self, app_module, public_hub, workflows, per_hour: int = 10, run_seconds: int = 120,
-                 clock=time.time, abandon_seconds: float = 15):
+                 clock=time.time, abandon_seconds: float = 15, images=None):
         self.app = app_module
+        self.images = images                        # public_images.PublicImages ou None (téléversement désactivé)
         self.hub = public_hub                       # EventHub des événements filtrés (jamais ceux du moteur)
         self.workflows = frozenset(w.strip() for w in workflows if w and w.strip())
         self.per_hour = max(1, int(per_hour))
@@ -65,6 +66,7 @@ class PublicAccess:
         self._clock = clock
         self._lock = threading.Lock()
         self._active: str | None = None             # jeton du lancement anonyme en cours
+        self._awaiting_upload: str | None = None    # jeton dont le workflow attend une image (une seule fois)
         self._timer: threading.Timer | None = None
         self._abandon_timer: threading.Timer | None = None
         self._watchers: dict = defaultdict(int)     # jeton actif → nombre de flux d'événements ouverts
@@ -129,6 +131,8 @@ class PublicAccess:
         with self._lock:
             if not token or token != self._active:
                 return {"ok": False, "error": "Lancement inconnu ou terminé.", "status": 404}
+            if token == self._awaiting_upload:      # une image est attendue : seule la route d'envoi répond
+                return {"ok": False, "error": "Une image est attendue : utilisez l'envoi de fichier.", "status": 400}
         return self.app.submit_input(text)
 
     def cancel(self, token: str) -> dict:
@@ -138,6 +142,21 @@ class PublicAccess:
         self.app.portal_stop()
         self._finish(token, {"type": "error", "message": "Lancement annulé."})
         return {"ok": True}
+
+    # ── envoi d'une image : seulement quand le workflow le demande, une fois ─────
+    def claim_upload(self, token: str) -> bool:
+        """Réserve l'envoi attendu par ce lancement ; faux si le jeton est inconnu ou si aucun envoi n'est attendu."""
+        with self._lock:
+            if self.images is None or not token or token != self._active or token != self._awaiting_upload:
+                return False
+            self._awaiting_upload = None
+            return True
+
+    def reopen_upload(self, token: str) -> None:
+        """L'envoi réservé a été refusé (fichier invalide) : le visiteur peut en choisir un autre."""
+        with self._lock:
+            if token and token == self._active:
+                self._awaiting_upload = token
 
     # ── visiteur parti : on libère la place au lieu d'attendre la durée maximale ──
     def _arm_abandon(self, token: str) -> None:     # appelé avec le verrou pris
@@ -180,6 +199,13 @@ class PublicAccess:
             return
         kind = event.get("type")
         if kind == "user_input_required":
+            if event.get("upload") == "image" and self.images is not None:
+                with self._lock:
+                    if token == self._active:
+                        self._awaiting_upload = token
+                self.hub.publish({"token": token, "type": "input", "upload": "image",
+                                  "prompt": str(event.get("prompt") or "")[:300], "default": ""})
+                return
             self.hub.publish({"token": token, "type": "input", "prompt": str(event.get("prompt") or "")[:300],
                               "default": str(event.get("default") or "")[:MAX_ANSWER]})
         elif kind == "step_done" and isinstance(event.get("output"), str):
@@ -203,6 +229,7 @@ class PublicAccess:
             if token != self._active:
                 return
             self._active = None
+            self._awaiting_upload = None
             self._watchers.pop(token, None)
             for name in ("_timer", "_abandon_timer"):
                 timer = getattr(self, name)

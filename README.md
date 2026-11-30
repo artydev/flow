@@ -87,6 +87,45 @@ L'assistant et les lancements de workflows ne s'exécutent pas en même temps.
 | `Portal.recorder(nom, inputs)` | transforme les événements du moteur en un enregistrement (`runs.jsonl`, 200 lancements au plus, secrets masqués) |
 | `Portal.runs()` / `get_run(id)` | historique, du plus récent au plus ancien |
 
+### Retoucher des images (serveur MCP « images »)
+
+Le workflow `workflows/image-edit.yaml` appelle le serveur MCP **images** ([editimage](https://github.com/artydev/editimage), dossier `ImageMcp`, SkiaSharp) : redimensionnement web, miniature, noir et blanc, sépia, peinture à l'huile, ou une chaîne de filtres JSON (`preset: custom`). Le résultat est écrit dans `output/<run_id>/` et ouvert dans le visionneur par défaut.
+Installation : compilez `ImageMcp` (`dotnet build ImageMcp -c Release`), copiez `mcp.images.example` en `mcp.json` (ou fusionnez le bloc `images`) en réglant le chemin de l'exécutable `image-mcp`. Les mêmes outils (`image_info`, `edit_image`, `convert_image`) sont alors aussi disponibles pour CSAgent via `--mcp-config mcp.json`.
+Si `IMAGE_MCP_ROOT` est défini dans `mcp.json`, il doit couvrir vos images **et** le dossier `output` de FlowPortal.
+
+Avec le serveur HTTP (`api.py`), ne mettez **pas** `image-edit.yaml` dans `FLOWPORTAL_PUBLIC_WORKFLOWS` : le workflow lit et écrit des fichiers du serveur choisis par celui qui le lance. Réservez-le au jeton, et fixez `IMAGE_MCP_ROOT` sur un dossier dédié. Dans un conteneur, publiez le serveur sans dépendance : `dotnet publish ImageMcp -c Release -r linux-x64 --self-contained` puis pointez `command` sur l'exécutable `image-mcp` obtenu.
+
+#### Éditeur d'images dans le navigateur, propulsé par Pillow (`image-editor.yaml`)
+
+Le workflow ouvre un petit éditeur (`tools/pillow_editor.py`) dans le navigateur : noir et blanc, sépia, négatif, contours, relief, réglages (luminosité, contraste, saturation, netteté) avec aperçu direct, flou, rotation, miroir, recadrage et redimensionnement en pourcentage, historique annuler/rétablir, export JPEG, PNG ou WebP. Les retouches sont non destructives : l'aperçu travaille sur une copie réduite (1200 px), l'export rejoue les opérations sur l'original en pleine taille.
+
+- Lancement : `image-editor.yaml` avec l'entrée `image` (chemin absolu ; sinon demandé). L'étape reste active tant que l'éditeur est ouvert ; « Quitter l'éditeur » (ou l'annulation de l'exécution, ou 30 minutes d'inactivité) l'arrête. « Enregistrer » écrit dans `out_dir` (défaut `output/`), sans jamais écraser un fichier existant.
+- Sans le workflow : `python tools/pillow_editor.py photo.jpg --out output`.
+- Local uniquement : le serveur n'écoute que sur 127.0.0.1, refuse les en-têtes `Host` et `Origin` étrangers, et ne peut ouvrir que l'image donnée au lancement. Ne l'ajoutez pas à `FLOWPORTAL_PUBLIC_WORKFLOWS` (sur Render, le serveur serait sur la machine du serveur, pas chez le visiteur).
+- Prérequis : `pillow` (déjà dans `requirements.txt`). Dans un exécutable compilé, Pillow doit être inclus dans le build.
+- Tests : `python -m unittest tests.test_pillow_editor`.
+
+#### Retouche d'images pour les visiteurs publics (`image-edit-public.yaml`)
+
+Le visiteur choisit un effet (noir et blanc, sépia, peinture, vignette ou web), envoie une image et reçoit un lien vers le résultat. L'image est retouchée par le serveur MCP **distant** `images_remote` ([editimage](https://github.com/artydev/editimage), dossier `ImageMcp.Http`, par exemple sur MonsterASP.NET) : FlowPortal peut tourner sur Render sans .NET.
+
+Comment ça reste sûr : le visiteur n'envoie jamais un chemin. Son fichier est ouvert avec Pillow, orienté d'après l'EXIF, réduit (plus grand côté 1280 px) puis ré-encodé ; un fichier qui n'est pas une vraie image est refusé. Il reçoit un identifiant aléatoire, et le workflow ne retrouve le fichier que par cet identifiant, dans un dossier fixe. L'envoi n'est accepté que lorsque le workflow le demande (étape `user_input` avec `upload: image`), une seule fois par question, et seulement avec le jeton du lancement en cours ; pendant ce temps la réponse texte est refusée. Les effets sont une liste fixe. Les envois, les résultats et les dossiers des lancements échoués sont supprimés après 15 minutes.
+
+Mise en place :
+
+1. Déployez `ImageMcp.Http` (voir editimage) avec `IMAGE_MCP_API_KEY` (16 caractères au moins).
+2. Fusionnez le bloc de `mcp.images-remote.example` dans `mcp.json` (adresse de votre site ; il ne contient aucun secret) et définissez la **même clé** dans la variable `IMAGE_MCP_KEY` du portail (Render : Environment).
+3. Définissez `FLOWPORTAL_PUBLIC_BASE_URL` (adresse https du portail) ; à défaut le workflow utilise `RENDER_EXTERNAL_URL`, que Render définit lui-même (à vérifier sur votre service).
+4. Ajoutez `image-edit-public.yaml` à `FLOWPORTAL_PUBLIC_WORKFLOWS`. Pillow est dans `requirements.txt`.
+
+| Variable | Rôle (défaut) |
+|---|---|
+| `FLOWPORTAL_PUBLIC_IMAGE_MAX_BYTES` | taille maximale d'un envoi (5 000 000) |
+| `FLOWPORTAL_PUBLIC_IMAGE_MAX_SIDE` | plus grand côté après réduction, en pixels (1280) : borne aussi la mémoire utilisée côté MCP |
+| `FLOWPORTAL_PUBLIC_IMAGE_TTL` | durée de conservation des envois et résultats, en secondes (900) |
+
+Limites : un effet inconnu ou un échec du serveur MCP donne au visiteur le message général « Le lancement a échoué » (jamais de détail interne) ; un fichier refusé (format, taille) s'affiche sous le sélecteur et laisse en choisir un autre. Les limites habituelles du mode public s'appliquent (un lancement à la fois, 10 par heure et par adresse IP, 120 s). Tests : `python -m unittest tests.test_public_images`.
+
 Les prérequis d'une carte sont déduits des étapes `mcp_tools` / `mcp_call` : serveur absent de `mcp.json`, ou variable
 `${VAR}` de ce serveur non définie dans l'environnement. Les clés ne sont jamais lues ni affichées, seulement leur présence.
 

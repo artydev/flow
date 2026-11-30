@@ -1,0 +1,19 @@
+// Serveur MCP distant « images_remote » (retouche d'images, SkiaSharp) : https://github.com/artydev/editimage
+// dossier ImageMcp.Http, hébergé par exemple sur MonsterASP.NET.
+//
+// A fusionner dans mcp.json (clé mcpServers). Ce bloc ne contient AUCUN secret : la clé d'accès est lue
+// dans la variable d'environnement IMAGE_MCP_KEY (sur Render : Environment > Add Environment Variable).
+// Elle doit être identique à IMAGE_MCP_API_KEY, définie côté serveur MCP (16 caractères au moins).
+// Une variable absente donne une erreur claire au lancement du workflow, jamais un appel sans clé.
+//
+// Adresse : https://<votre-site>.runasp.net/mcp   (HTTPS obligatoire : la clé voyage dans un en-tête)
+//
+// Le workflow image-edit-public.yaml attend ce nom exact : images_remote.
+{
+  "mcpServers": {
+    "images_remote": {
+      "url": "https://VOTRE-SITE.runasp.net/mcp",
+      "headers": { "Authorization": "Bearer ${IMAGE_MCP_KEY}" }
+    }
+  }
+}

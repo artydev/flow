@@ -33,6 +33,7 @@ def _truthy(v) -> bool:
     "default":  ("texte pré-rempli, modifiable (défaut : vide)", False),
     "required": ("true = refuse un texte vide (défaut true)", False),
     "save_as":  ("fichier (chemin relatif) où écrire le texte (défaut tmp/saisie/<id de l'étape>.txt)", False),
+    "upload":   ("image = la page publique demande un fichier image au lieu d'un texte ; la réponse (output) est alors l'identifiant du fichier téléversé (jamais un chemin) ; sans effet ailleurs (défaut : texte)", False),
     "voice":    ("true = bouton micro : dictée transcrite par CSAgent (interface graphique ; défaut false)", False),
     "language": ("langue parlée : fr, en… ou auto (défaut fr)", False),
     "keep_audio": ("true = garde l'enregistrement et sa transcription dans recordings/ et transcripts/ (défaut false : supprimés)", False),
@@ -54,14 +55,16 @@ def user_input(params: dict) -> dict:
     wait_fn  = params.get("_wait_input")
 
     voice    = _truthy(params.get("voice", False))
-    request  = {"prompt": prompt, "default": default, "required": required, "voice": voice,
+    upload   = str(params.get("upload") or "").strip().lower()
+    upload   = upload if upload == "image" else ""
+    request  = {"prompt": prompt, "default": default, "required": required, "voice": voice, "upload": upload,
                 "language": str(params.get("language") or "fr").strip().lower(),
                 "keep_audio": _truthy(params.get("keep_audio", False)),
                 "csagent_url": str(params.get("csagent_url") or current_url()),
                 "csagent_key": str(params.get("csagent_key") or current_key())}
     if emit:
         # la clé d'API ne part jamais vers l'interface
-        emit({"type": "user_input_required", **{k: request[k] for k in ("prompt", "default", "required", "voice", "language")}})
+        emit({"type": "user_input_required", **{k: request[k] for k in ("prompt", "default", "required", "voice", "language", "upload")}})
     else:
         print(f"\n  {_YLW}✎  {prompt}{_RST}")
         if voice:

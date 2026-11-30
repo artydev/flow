@@ -1,0 +1,26 @@
+// Serveur MCP « images » (édition d'images SkiaSharp) : https://github.com/artydev/editimage  (dossier ImageMcp)
+//
+// Copiez ce fichier en mcp.json (ou fusionnez le bloc « images » dans votre mcpServers).
+// Il sert aux étapes mcp_tools / mcp_call de CSFlow ET à CSAgent (--mcp-config mcp.json).
+//
+// Compilez d'abord le serveur :   dotnet build ImageMcp -c Release   (dans le dépôt editimage)
+// Utilisez l'exécutable compilé, pas « dotnet run » : dotnet run peut écrire ses messages de build
+// sur la sortie standard, qui est réservée au protocole MCP.
+//
+// Outils : image_info, edit_image (chaîne de filtres), convert_image.
+// IMAGE_MCP_ROOT (facultatif) limite la lecture et l'écriture à ce dossier : mettez-y vos images ET
+// le dossier output de FlowPortal si vous l'utilisez avec le workflow image-edit.
+{
+  "mcpServers": {
+    "images": {
+      // Windows : exécutable compilé (chemin ABSOLU, « / » accepté)
+      "command": "C:/temp/editimage/ImageMcp/bin/Release/net9.0/image-mcp.exe",
+      "args": [],
+      "env": { "IMAGE_MCP_ROOT": "C:/Users/moi/Images" }
+
+      // Linux / macOS :
+      // "command": "dotnet",
+      // "args": ["/chemin/editimage/ImageMcp/bin/Release/net9.0/image-mcp.dll"]
+    }
+  }
+}

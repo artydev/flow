@@ -1,0 +1,127 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: image-edit
+category: Images
+description: >-
+  Retouche une image avec le serveur MCP « images » (SkiaSharp) : redimensionnement web, miniature,
+  noir et blanc, sépia, effet peinture à l'huile, ou une chaîne de filtres personnalisée (JSON).
+  Le résultat est écrit dans output/<run_id>/ et ouvert dans le visionneur par défaut.
+  Prérequis : mcp.json avec l'entrée « images » (voir mcp.images.example).
+
+inputs:
+  image: ""          # chemin ABSOLU de l'image ; vide = demandé au lancement
+  preset: web        # web | thumbnail | greyscale | sepia | oil_paint | custom
+  max_width: "1600"  # preset web : largeur maximale en pixels (jamais agrandi)
+  quality: "85"      # 1-100, pour jpg et webp
+  format: jpg        # jpg | png | webp
+  operations: ""     # preset custom : tableau JSON, ex : [{"filter":"crop","x":0,"y":0,"cropWidth":800,"cropHeight":600},{"filter":"sharpen"}]
+
+steps:
+
+  # ── 1. Chemin de l'image (seulement si l'entrée « image » est vide) ────────
+  - id: saisie
+    type: user_input
+    description: "Saisie du chemin de l'image"
+    skip_if: "'{{image}}' != ''"
+    prompt: "Chemin complet de l'image à retoucher (ex : C:\\Users\\moi\\Images\\photo.jpg)"
+    required: true
+    save_as: tmp/image-edit/{{run_id}}/image.txt
+
+  # ── 2. Arguments de image_info (JSON construit en Python : échappement sûr des chemins) ──
+  - id: args_info
+    type: python
+    description: "Préparation des arguments de image_info"
+    args: ["{{image}}", "{{saisie.output}}"]
+    code: |
+      import json, sys
+      image = (sys.argv[1].strip() or sys.argv[2].strip()).strip('"')
+      if not image:
+          sys.exit("Renseignez l'entrée « image » (chemin absolu) ou saisissez-le au lancement.")
+      print(json.dumps({"inputPath": image}))
+
+  - id: info
+    type: mcp_call
+    description: "Dimensions et format de l'image d'origine"
+    server: images
+    tool: image_info
+    arguments: "{{args_info.output}}"
+
+  - id: log_info
+    type: log
+    level: info
+    message: "Image d'origine : {{info.output}}"
+
+  # ── 3. Arguments de edit_image : chaîne de filtres selon le preset ─────────
+  - id: args_edit
+    type: python
+    description: "Construction de la chaîne de filtres"
+    args: ["{{image}}", "{{saisie.output}}", "{{preset}}", "{{max_width}}", "{{quality}}", "{{format}}", "{{operations}}", "{{run_id}}"]
+    code: |
+      import json, os, sys
+      image = (sys.argv[1].strip() or sys.argv[2].strip()).strip('"')
+      preset = sys.argv[3].strip().lower()
+      fmt = sys.argv[6].strip().lower().lstrip(".") or "jpg"
+      if fmt not in ("jpg", "jpeg", "png", "webp"):
+          sys.exit("format : jpg, png ou webp")
+      try:
+          width = int(sys.argv[4])
+          quality = int(sys.argv[5])
+      except ValueError:
+          sys.exit("max_width et quality doivent être des nombres entiers")
+
+      presets = {
+          "web": [{"filter": "resize", "width": width}, {"filter": "sharpen", "sigma": 1}],
+          "thumbnail": [{"filter": "resize", "width": 320}],
+          "greyscale": [{"filter": "greyscale"}],
+          "sepia": [{"filter": "sepia"}],
+          "oil_paint": [{"filter": "oil_paint", "levels": 10, "brushSize": 3}],
+      }
+      if preset == "custom":
+          try:
+              operations = json.loads(sys.argv[7])
+          except ValueError as exc:
+              sys.exit("operations n'est pas un JSON valide : %s" % exc)
+          if not isinstance(operations, list) or not operations:
+              sys.exit("operations doit être un tableau JSON non vide")
+      elif preset in presets:
+          operations = presets[preset]
+      else:
+          sys.exit("preset inconnu : " + preset + " (web, thumbnail, greyscale, sepia, oil_paint, custom)")
+
+      out = os.path.abspath(os.path.join("output", sys.argv[8], "edited." + fmt))
+      print(json.dumps({
+          "inputPath": image,
+          "operations": operations,
+          "outputPath": out,
+          "quality": quality,
+          "overwrite": True,
+      }))
+
+  # ── 4. Retouche par le serveur MCP ─────────────────────────────────────────
+  - id: edit
+    type: mcp_call
+    description: "Application des filtres (edit_image)"
+    server: images
+    tool: edit_image
+    arguments: "{{args_edit.output}}"
+    timeout: 180
+
+  - id: log_edit
+    type: log
+    level: success
+    message: "Retouche terminée : {{edit.output}}"
+
+  # ── 5. Ouverture du résultat dans le visionneur par défaut ─────────────────
+  - id: open
+    type: python
+    description: "Ouverture de l'image retouchée"
+    continue_on_error: true
+    args: ["{{edit.output}}"]
+    code: |
+      import json, pathlib, sys, webbrowser
+      path = json.loads(sys.argv[1])["output"]
+      if not webbrowser.open(pathlib.Path(path).as_uri()):
+          print("Aucun visionneur lancé : ouvrez " + path)
+
+  - id: done
+    type: end
+    message: "Terminé : voir output/{{run_id}}/"

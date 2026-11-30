@@ -182,6 +182,47 @@
     input.select();
   }
 
+  // Question qui attend une image (`upload: image`) : le fichier part tel quel (octet-stream) avec le jeton du lancement ;
+  // un refus (fichier invalide, trop lourd) s'affiche ici et laisse choisir un autre fichier.
+  function showUpload(prompt) {
+    var form = el("form", "pf-panel");
+    var label = el("label", "", prompt || "Choisissez une image");
+    label.htmlFor = "ask-file";
+    var row = el("div", "pf-row");
+    var input = el("input"); input.id = "ask-file"; input.type = "file"; input.required = true;
+    input.accept = "image/jpeg,image/png,image/webp,image/gif";
+    var ok = el("button", "button-primary", "Envoyer"); ok.type = "submit";
+    var cancel = el("button", "button-secondary", "Annuler"); cancel.type = "button";
+    row.appendChild(input); row.appendChild(ok); row.appendChild(cancel);
+    var problem = el("div", "pf-error"); problem.hidden = true;
+    form.appendChild(label); form.appendChild(row); form.appendChild(problem);
+    form.addEventListener("submit", function (submitted) {
+      submitted.preventDefault();
+      var file = input.files && input.files[0];
+      if (!file || !token) return;
+      problem.hidden = true;
+      ok.disabled = true;
+      fetch("/api/public/upload?token=" + encodeURIComponent(token), {
+        method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file })
+        .then(function (r) { return r.json().catch(function () { return {}; }); })
+        .then(function (data) {
+          if (data.ok) { busy("Retouche en cours…"); return; }
+          ok.disabled = false;
+          problem.textContent = data.error || "Envoi refusé.";
+          problem.hidden = false;
+        })
+        .catch(function () { ok.disabled = false; problem.textContent = "Serveur injoignable."; problem.hidden = false; });
+    });
+    cancel.addEventListener("click", function () {
+      var current = token;
+      reset();
+      panel(null);
+      if (current) post("/api/public/cancel", { token: current });
+    });
+    panel(form);
+    input.focus();
+  }
+
   function showResult(url) {                    // le lien reste toujours proposé : le navigateur peut bloquer l'ouverture automatique
     var box = el("div", "pf-result");
     box.appendChild(el("strong", "", "✓ Carte prête"));
@@ -211,7 +252,7 @@
 
   function onEvent(event) {
     if (event.type === "input") {
-      showForm(event.prompt, event.default);
+      if (event.upload === "image") showUpload(event.prompt); else showForm(event.prompt, event.default);
     } else if (event.type === "open" && /^https:\/\//i.test(event.url || "")) {
       var opened = window.open(event.url, "_blank");
       if (opened) opened.opener = null;

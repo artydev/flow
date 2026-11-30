@@ -49,6 +49,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware     # noqa: E
 
 import app as fp_app                                                   # noqa: E402  (logique FlowPortal)
 import public_access                                                   # noqa: E402  (accès anonyme restreint)
+import public_images                                                   # noqa: E402  (images des visiteurs publics)
 
 UI_DIR = fp_app.RES_DIR / "ui"
 LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]", "::1"]
@@ -283,6 +284,58 @@ def _add_public_routes(api: FastAPI, public) -> None:
         data = await body_of(request)
         return reply(await asyncio.to_thread(public.cancel, str(data.get("token", ""))))
 
+    @api.post("/api/public/upload")
+    async def public_upload(request: Request, token: str = ""):
+        """Image du visiteur (corps brut, application/octet-stream) pour un lancement qui l'attend (`upload: image`).
+
+        Le fichier est validé et réduit (public_images), puis son identifiant devient la réponse du workflow."""
+        images = public.images
+        if images is None:
+            return _json({"error": "Envoi d'images indisponible."}, 404)
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/octet-stream":
+            return _json({"error": "Content-Type application/octet-stream requis."}, 415)
+        if not public.claim_upload(token):
+            return _json({"error": "Aucune image n'est attendue pour ce lancement."}, 409)
+        too_big = {"error": f"Image trop lourde (maximum {images.max_bytes / 1_000_000:.0f} Mo)."}
+        try:
+            declared = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            declared = 0
+        if declared > images.max_bytes:
+            public.reopen_upload(token)
+            return _json(too_big, 413)
+        try:
+            chunks, size = [], 0
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > images.max_bytes:
+                    public.reopen_upload(token)
+                    return _json(too_big, 413)
+                chunks.append(chunk)
+            info = await asyncio.to_thread(images.store_upload, b"".join(chunks))
+        except public_images.ImageRefused as exc:
+            public.reopen_upload(token)
+            return _json({"error": str(exc)}, exc.status)
+        except Exception:                           # noqa: BLE001 — jamais de détail interne vers le public
+            public.reopen_upload(token)
+            return _json({"error": "Envoi impossible."}, 500)
+        answered = await asyncio.to_thread(public.answer, token, info["id"])
+        if not answered.get("ok"):
+            return reply(answered)
+        return _json({"ok": True, "width": info["width"], "height": info["height"]})
+
+    @api.get("/api/public/result/{name}")
+    def public_result(name: str):
+        """Image retouchée rendue au visiteur : seulement dans le dossier des résultats, nom aléatoire exigé."""
+        if public.images is not None:
+            public.images.sweep()
+        target = public.images.result_file(name) if public.images is not None else None
+        if target is None:
+            return _json({"error": "Résultat introuvable ou expiré."}, 404)
+        return FileResponse(target, media_type=public_images.MIME[target.suffix.lower()],
+                            headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=300",
+                                     "Content-Disposition": "inline"})
+
     @api.get("/api/public/events")
     async def public_events(request: Request, token: str = ""):
         """Événements filtrés du seul lancement dont on connaît le jeton (rejoués à la reconnexion)."""
@@ -332,11 +385,17 @@ def _env_public() -> "public_access.PublicAccess | None":
     names = [n for n in os.environ.get("FLOWPORTAL_PUBLIC_WORKFLOWS", "").split(",") if n.strip()]
     if not names:
         return None
+    images = public_images.PublicImages(
+        fp_app.APP_DIR / "tmp" / "public",
+        max_bytes=int(os.environ.get("FLOWPORTAL_PUBLIC_IMAGE_MAX_BYTES") or 5_000_000),
+        max_side=int(os.environ.get("FLOWPORTAL_PUBLIC_IMAGE_MAX_SIDE") or 1280),
+        ttl=int(os.environ.get("FLOWPORTAL_PUBLIC_IMAGE_TTL") or 900))
     public = public_access.PublicAccess(
         fp_app, fp_eel.EventHub(), names,
         per_hour=int(os.environ.get("FLOWPORTAL_PUBLIC_PER_HOUR") or 10),
         run_seconds=int(os.environ.get("FLOWPORTAL_PUBLIC_RUN_SECONDS") or 120),
-        abandon_seconds=float(os.environ.get("FLOWPORTAL_PUBLIC_ABANDON_SECONDS") or 15))
+        abandon_seconds=float(os.environ.get("FLOWPORTAL_PUBLIC_ABANDON_SECONDS") or 15),
+        images=images)
     fp_eel.HUB.add_listener(public.on_engine_event)
     return public
 
