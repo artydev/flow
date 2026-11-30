@@ -44,6 +44,10 @@ Les fonctions du portail sont appelées par `POST /api/call/<nom>` et les évén
 | `FLOWPORTAL_TOKEN` | jeton d'accès, **obligatoire hors boucle locale** ; en-tête `Authorization: Bearer …` ou cookie posé par `/login?token=…` |
 | `FLOWPORTAL_ALLOWED_HOSTS` | noms d'hôte acceptés (par défaut : localhost seulement, tant qu'il n'y a pas de jeton) |
 | `CSFLOW_NO_AGENT=1`, `CSAGENT_URL` | CSAgent géré à part (conteneur voisin, par exemple) |
+| `FLOWPORTAL_PUBLIC_WORKFLOWS` | workflows lançables **sans jeton** (ex. `carte-lieu.yaml`) ; vide = accès public désactivé |
+| `FLOWPORTAL_PUBLIC_PER_HOUR`, `FLOWPORTAL_PUBLIC_RUN_SECONDS` | limites des visiteurs anonymes : lancements par adresse IP et par heure (10), durée maximale d'un lancement (120 s) |
+
+**Accès public limité.** Avec `FLOWPORTAL_TOKEN` et `FLOWPORTAL_PUBLIC_WORKFLOWS=carte-lieu.yaml`, un visiteur sans jeton arrive sur `/public.html` : il peut seulement lancer ces workflows, répondre à leur question (étape `user_input`) et recevoir le lien de la carte. Éditeur, historique, fichiers et flux d'événements du moteur restent réservés au jeton. Un visiteur ne reçoit qu'une version filtrée de son propre lancement (invite, lien `https` à ouvrir, état final), jamais les sorties des étapes. Garde-fous : un seul lancement à la fois, limite par IP et par heure, durée maximale, arrêt des workflows qui demandent une validation humaine. À ne publier que des workflows sûrs (pas de saisie collée dans du code, pas de secret affiché). Tests : `python -m unittest tests.test_public`.
 
 Un workflow peut exécuter des commandes `shell` et `python` : exposez le serveur derrière HTTPS (Caddy, nginx) et jamais sans jeton. Un seul processus (`--workers 1`) : le verrou « un lancement à la fois » et les validations en attente sont en mémoire. Derrière nginx : `proxy_buffering off;`. Tests : `python -m unittest tests.test_api`.
 

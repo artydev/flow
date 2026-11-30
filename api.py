@@ -48,6 +48,7 @@ from fastapi.staticfiles import StaticFiles                            # noqa: E
 from starlette.middleware.trustedhost import TrustedHostMiddleware     # noqa: E402
 
 import app as fp_app                                                   # noqa: E402  (logique FlowPortal)
+import public_access                                                   # noqa: E402  (accès anonyme restreint)
 
 UI_DIR = fp_app.RES_DIR / "ui"
 LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]", "::1"]
@@ -85,9 +86,17 @@ def _json(payload, status: int = 200) -> Response:
                     media_type="application/json")
 
 
+PUBLIC_PAGES = ("/", "/public.html")             # accessibles sans jeton quand l'accès public est activé
+
+
 def create_app(token: str | None = None, allowed_hosts: list | None = None,
-               manage_agent: bool = True, allow_open_files: bool = False) -> FastAPI:
-    """Fabrique l'application. `token` : jeton d'accès (None = pas d'authentification, boucle locale seulement)."""
+               manage_agent: bool = True, allow_open_files: bool = False,
+               public: "public_access.PublicAccess | None" = None) -> FastAPI:
+    """Fabrique l'application. `token` : jeton d'accès (None = pas d'authentification, boucle locale seulement).
+
+    `public` : accès anonyme restreint (voir public_access.py) ; sans effet s'il n'y a pas de jeton."""
+    if public is not None and not (token and public.enabled):
+        public = None
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -116,9 +125,15 @@ def create_app(token: str | None = None, allowed_hosts: list | None = None,
         supplied = header[7:] if header.lower().startswith("bearer ") else request.cookies.get("fp_token", "")
         return hmac.compare_digest(supplied.encode(), token.encode())
 
+    def anonymous_ok(path: str) -> bool:
+        """Chemins ouverts sans jeton : connexion, sonde de santé, et — si activée — la page publique."""
+        if path in ("/login", "/api/health"):
+            return True
+        return public is not None and (path in PUBLIC_PAGES or path.startswith("/api/public/"))
+
     @api.middleware("http")
     async def require_token(request: Request, call_next):
-        if request.url.path not in ("/login", "/api/health") and not authorized(request):
+        if not anonymous_ok(request.url.path) and not authorized(request):
             return JSONResponse({"error": "Authentification requise : ouvrez /login?token=…"}, status_code=401)
         return await call_next(request)
 
@@ -208,11 +223,119 @@ def create_app(token: str | None = None, allowed_hosts: list | None = None,
         return FileResponse(UI_DIR / "eel-shim.js", media_type="text/javascript")
 
     @api.get("/")
-    def root(page: str = ""):
+    def root(request: Request, page: str = ""):
+        if public is not None and not authorized(request):
+            return RedirectResponse("/public.html")
         return RedirectResponse("/" + _PAGES.get(page, "portal.html"))
+
+    if public is not None:
+        _add_public_routes(api, public)
 
     api.mount("/", StaticFiles(directory=str(UI_DIR)), name="ui")
     return api
+
+
+def _add_public_routes(api: FastAPI, public) -> None:
+    """Routes anonymes : liste, lancement, réponse, annulation et flux d'événements filtré."""
+
+    def json_only(request: Request):
+        if "application/json" not in request.headers.get("content-type", ""):
+            return _json({"error": "Content-Type application/json requis."}, 415)
+        return None
+
+    async def body_of(request: Request) -> dict:
+        try:
+            body = await request.json()
+        except ValueError:
+            return {}
+        return body if isinstance(body, dict) else {}
+
+    def reply(result: dict) -> Response:
+        status = result.pop("status", 200) if not result.get("ok") else 200
+        return _json(result, status)
+
+    @api.get("/api/public/workflows")
+    def public_workflows():
+        return _json({"workflows": public.list_workflows()})
+
+    @api.post("/api/public/run")
+    async def public_run(request: Request):
+        refused = json_only(request)
+        if refused:
+            return refused
+        data = await body_of(request)
+        ip = public_access.client_ip(request.headers, request.client.host if request.client else "")
+        return reply(await asyncio.to_thread(public.start, ip, str(data.get("workflow", ""))))
+
+    @api.post("/api/public/input")
+    async def public_input(request: Request):
+        refused = json_only(request)
+        if refused:
+            return refused
+        data = await body_of(request)
+        return reply(await asyncio.to_thread(public.answer, str(data.get("token", "")), data.get("text", "")))
+
+    @api.post("/api/public/cancel")
+    async def public_cancel(request: Request):
+        refused = json_only(request)
+        if refused:
+            return refused
+        data = await body_of(request)
+        return reply(await asyncio.to_thread(public.cancel, str(data.get("token", ""))))
+
+    @api.get("/api/public/events")
+    async def public_events(request: Request, token: str = ""):
+        """Événements filtrés du seul lancement dont on connaît le jeton (rejoués à la reconnexion)."""
+        try:
+            last = int(request.headers.get("last-event-id", ""))
+        except ValueError:
+            last = 0
+        queue, backlog = public.hub.subscribe(last)
+
+        def mine(data: str):
+            try:
+                event = json.loads(data)
+            except ValueError:
+                return None
+            if not token or event.get("token") != token:
+                return None
+            event.pop("token", None)
+            return json.dumps(event, ensure_ascii=False)
+
+        async def stream():
+            try:
+                yield "retry: 2000\n\n"
+                for seq, data in backlog:
+                    shown = mine(data)
+                    if shown:
+                        yield f"id: {seq}\ndata: {shown}\n\n"
+                while True:
+                    try:
+                        seq, data = await asyncio.wait_for(queue.get(), HEARTBEAT_SECONDS)
+                    except asyncio.TimeoutError:
+                        yield ": ping\n\n"
+                        continue
+                    shown = mine(data)
+                    if shown:
+                        yield f"id: {seq}\ndata: {shown}\n\n"
+            finally:
+                public.hub.unsubscribe(queue)
+
+        return StreamingResponse(stream(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+def _env_public() -> "public_access.PublicAccess | None":
+    """Accès public d'après l'environnement : FLOWPORTAL_PUBLIC_WORKFLOWS=carte-lieu.yaml,… (vide = désactivé)."""
+    names = [n for n in os.environ.get("FLOWPORTAL_PUBLIC_WORKFLOWS", "").split(",") if n.strip()]
+    if not names:
+        return None
+    public = public_access.PublicAccess(
+        fp_app, fp_eel.EventHub(), names,
+        per_hour=int(os.environ.get("FLOWPORTAL_PUBLIC_PER_HOUR") or 10),
+        run_seconds=int(os.environ.get("FLOWPORTAL_PUBLIC_RUN_SECONDS") or 120))
+    fp_eel.HUB.add_listener(public.on_engine_event)
+    return public
 
 
 def _env_app() -> FastAPI:
@@ -223,7 +346,8 @@ def _env_app() -> FastAPI:
         hosts = LOOPBACK_HOSTS
     return create_app(token=token, allowed_hosts=hosts or None,
                       manage_agent=os.environ.get("CSFLOW_NO_AGENT") != "1",
-                      allow_open_files=is_loopback(os.environ.get("FLOWPORTAL_HOST", "127.0.0.1")) and not token)
+                      allow_open_files=is_loopback(os.environ.get("FLOWPORTAL_HOST", "127.0.0.1")) and not token,
+                      public=_env_public() if token else None)
 
 
 app = _env_app()

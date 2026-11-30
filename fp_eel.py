@@ -49,6 +49,10 @@ class EventHub:
         self._seq = 0
         self._buffer: deque = deque(maxlen=keep)
         self._subs: set = set()                    # {(loop, queue)}
+        self._listeners: list = []                 # fonctions appelées (dans le thread du moteur) à chaque événement
+
+    def add_listener(self, fn) -> None:
+        self._listeners.append(fn)
 
     def publish(self, event: dict) -> None:
         data = json.dumps(event, ensure_ascii=False, default=str)
@@ -61,6 +65,11 @@ class EventHub:
             try:
                 loop.call_soon_threadsafe(queue.put_nowait, item)
             except RuntimeError:                   # boucle fermée : l'abonné disparaîtra à sa déconnexion
+                pass
+        for listener in list(self._listeners):
+            try:
+                listener(event)
+            except Exception:                      # noqa: BLE001 — un écouteur ne doit jamais gêner le moteur
                 pass
 
     def subscribe(self, last_id: int | None = None):
