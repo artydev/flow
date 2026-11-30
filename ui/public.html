@@ -5,13 +5,14 @@
 <style>
   /* Mise en page de la page publique : une colonne centrée, la saisie et le résultat
      s'affichent dans la carte lancée. Les couleurs viennent toutes de portal.css. */
-  .page { max-width: 720px; }
+  .page { max-width: 1120px; padding-left: 24px; padding-right: 24px; }
   header { padding: 40px 0 8px; align-items: flex-start; }
   header h1 { font-size: 34px; }
   header p { font-size: 16px; }
   #theme-toggle-button { font-size: 13px; padding: 6px 12px; border-radius: 999px; }
 
-  .workflow-grid { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 24px; }
+  .workflow-grid { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); margin-top: 24px; }
+  .workflow-card.is-active { grid-column: 1 / -1; }   /* la carte lancée prend toute la largeur pour la saisie */
   .workflow-card { cursor: default; padding: 22px; gap: 14px; }
   .workflow-card p { display: block; min-height: 0; -webkit-line-clamp: unset; overflow: visible; font-size: 15px; }
   .pf-head { display: flex; align-items: center; gap: 12px; }
@@ -185,7 +186,9 @@
   function start(item, card) {
     Array.prototype.forEach.call(document.querySelectorAll("#list button.launch"), function (b) { b.disabled = true; });
     if (active) active.panel.textContent = "";
-    active = { panel: card.querySelector(".pf-panel") };
+    if (active && active.card) active.card.classList.remove("is-active");
+    active = { card: card, panel: card.querySelector(".pf-panel") };
+    card.classList.add("is-active");
     busy("Lancement…");
     post("/api/public/run", { workflow: item.filename }).then(function (data) {
       if (!data.ok) { reset(); failure(data.error || "Lancement impossible."); return; }
