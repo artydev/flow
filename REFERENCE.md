@@ -82,6 +82,7 @@ Appelle un outil d'un serveur MCP déclaré dans mcp.json (sans CSAgent) ; sorti
 - `server` *(obligatoire)* : nom du serveur dans le fichier de configuration (clé mcpServers)
 - `tool` *(obligatoire)* : nom de l'outil à appeler
 - `arguments` : arguments de l'outil : un objet YAML (les {{...}} sont remplacés), ou un texte JSON
+- `arguments_file` : fichier JSON (chemin relatif) contenant les arguments : pour les gros contenus (image en base64) qui ne doivent pas passer par la sortie d'une étape ; exclusif avec arguments
 - `config` : fichier de configuration MCP (défaut mcp.json)
 - `timeout` : secondes d'attente de la réponse (défaut 60)
 - `save_as` : fichier où écrire le résultat complet (chemin relatif)
@@ -122,6 +123,7 @@ Demande un texte à l'humain (saisie, interface graphique ou terminal) ; sortie 
 - `default` : texte pré-rempli, modifiable (défaut : vide)
 - `required` : true = refuse un texte vide (défaut true)
 - `save_as` : fichier (chemin relatif) où écrire le texte (défaut tmp/saisie/<id de l'étape>.txt)
+- `upload` : image = la page publique demande un fichier image au lieu d'un texte ; la réponse (output) est alors l'identifiant du fichier téléversé (jamais un chemin) ; sans effet ailleurs (défaut : texte)
 - `voice` : true = bouton micro : dictée transcrite par CSAgent (interface graphique ; défaut false)
 - `language` : langue parlée : fr, en… ou auto (défaut fr)
 - `keep_audio` : true = garde l'enregistrement et sa transcription dans recordings/ et transcripts/ (défaut false : supprimés)

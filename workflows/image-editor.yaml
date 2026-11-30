@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: image-editor
+category: Images
+description: >-
+  Ouvre un éditeur d'images dans le navigateur, propulsé par Pillow (noir et blanc, sépia, réglages, flou,
+  rotation, miroir, recadrage, redimensionnement, historique, export JPEG/PNG/WebP). Le workflow reste actif
+  tant que l'éditeur est ouvert : cliquez sur « Quitter l'éditeur » (ou annulez l'exécution) pour le fermer.
+  Usage local uniquement (le serveur n'écoute que sur 127.0.0.1) : ne pas publier ce workflow en accès public.
+  Prérequis : Pillow (pip install pillow).
+
+inputs:
+  image: ""             # chemin ABSOLU de l'image ; vide = demandé au lancement
+  out_dir: output       # dossier où « Enregistrer » écrit les fichiers
+  idle_minutes: "30"    # arrêt automatique après ce délai sans activité
+
+steps:
+
+  - id: saisie
+    type: user_input
+    description: "Saisie du chemin de l'image"
+    skip_if: "'{{image}}' != ''"
+    prompt: "Chemin complet de l'image à retoucher (ex : C:\\Users\\moi\\Images\\photo.jpg)"
+    required: true
+    save_as: tmp/image-editor/{{run_id}}/image.txt
+
+  - id: editeur
+    type: python
+    description: "Éditeur d'images (Pillow) : actif jusqu'à « Quitter »"
+    script: tools/pillow_editor.py
+    args: ["{{image}}{{saisie.output}}", "--out", "{{out_dir}}", "--idle", "{{idle_minutes}}", "--ready-file", "tmp/image-editor/{{run_id}}/url.txt"]
+    timeout: 7200
+
+  - id: fin
+    type: end
+    message: "Éditeur fermé. Les images enregistrées sont dans {{out_dir}}."

@@ -527,6 +527,9 @@
                   "string"
                 ]
               },
+              "arguments_file": {
+                "description": "fichier JSON (chemin relatif) contenant les arguments : pour les gros contenus (image en base64) qui ne doivent pas passer par la sortie d'une étape ; exclusif avec arguments"
+              },
               "config": {
                 "description": "fichier de configuration MCP (défaut mcp.json)"
               },
@@ -841,6 +844,9 @@
               },
               "save_as": {
                 "description": "fichier (chemin relatif) où écrire le texte (défaut tmp/saisie/<id de l'étape>.txt)"
+              },
+              "upload": {
+                "description": "image = la page publique demande un fichier image au lieu d'un texte ; la réponse (output) est alors l'identifiant du fichier téléversé (jamais un chemin) ; sans effet ailleurs (défaut : texte)"
               },
               "voice": {
                 "description": "true = bouton micro : dictée transcrite par CSAgent (interface graphique ; défaut false)"

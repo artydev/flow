@@ -7,3 +7,6 @@ eel>=0.16.0
 fastapi>=0.110
 uvicorn[standard]>=0.29
 httpx>=0.27          # tests de api.py seulement
+
+# Accès public : validation et réduction des images envoyées (public_images.py)
+pillow>=10.0

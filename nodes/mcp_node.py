@@ -75,6 +75,7 @@ def mcp_tools(params: dict) -> dict:
     "server":    ("nom du serveur dans le fichier de configuration (clé mcpServers)", True),
     "tool":      ("nom de l'outil à appeler", True),
     "arguments": ("arguments de l'outil : un objet YAML (les {{...}} sont remplacés), ou un texte JSON", False),
+    "arguments_file": ("fichier JSON (chemin relatif) contenant les arguments : pour les gros contenus (image en base64) qui ne doivent pas passer par la sortie d'une étape ; exclusif avec arguments", False),
     "config":    ("fichier de configuration MCP (défaut mcp.json)", False),
     "timeout":   ("secondes d'attente de la réponse (défaut 60)", False),
     "save_as":   ("fichier où écrire le résultat complet (chemin relatif)", False),
@@ -97,6 +98,15 @@ def mcp_call(params: dict) -> dict:
     limit = _int(params.get("max_chars"), _DEFAULT_MAX, 100, 10_000_000)
 
     arguments = params.get("arguments")
+    arguments_file = str(params.get("arguments_file") or "").strip()
+    if arguments_file:
+        if arguments not in (None, "", {}):
+            return _fail("« arguments » et « arguments_file » s'excluent.")
+        try:
+            with open(arguments_file, encoding="utf-8") as f:
+                arguments = json.load(f)
+        except (OSError, ValueError) as exc:
+            return _fail(f"« arguments_file » illisible ou JSON invalide ({arguments_file}) : {exc}")
     if isinstance(arguments, str):
         try:
             arguments = json.loads(arguments) if arguments.strip() else {}
