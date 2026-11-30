@@ -130,6 +130,14 @@ class PolicyTests(unittest.TestCase):
         app.fail_with = None
         self.assertTrue(public.start("1.1.1.1", "carte-lieu.yaml")["ok"])
 
+    def test_engine_error_details_are_never_returned_to_the_public(self):
+        app, public = make_public()
+        app.fail_with = "FileNotFoundError: /srv/flow/secret/path.yaml"
+        result = public.start("1.1.1.1", "carte-lieu.yaml")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "Lancement impossible.")
+        self.assertNotIn("/srv", str(result))
+
     def test_answer_needs_the_right_token(self):
         app, public = make_public()
         token = public.start("1.1.1.1", "carte-lieu.yaml")["token"]

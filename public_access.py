@@ -79,7 +79,8 @@ class PublicAccess:
             result = self.app.portal_run(filename)
             if not result.get("ok"):
                 self._active = None
-                return {"ok": False, "error": result.get("error") or "Lancement impossible.", "status": 409}
+                # Le message du moteur peut contenir des chemins ou des détails internes : jamais renvoyé au public.
+                return {"ok": False, "error": "Lancement impossible.", "status": 409}
             self._starts[ip].append(self._clock())
             self._timer = threading.Timer(self.run_seconds, self._expire, args=(token,))
             self._timer.daemon = True
