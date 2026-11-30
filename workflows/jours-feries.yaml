@@ -1,0 +1,77 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Jours fériés"
+category: Dates et calendrier
+description: >-
+  Les 11 jours fériés légaux français d'une année, avec leur jour de la semaine. Calcul local (la date de Pâques
+  se déduit d'une formule), sans service externe, sans clé, sans agent.
+
+steps:
+
+  - id: annee
+    type: user_input
+    description: "Année"
+    prompt: "Quelle année ? (ex : 2027)"
+    default: "2026"
+    required: true
+    save_as: output/{{run_id}}/annee.txt
+
+  # La saisie est lue dans un fichier, validée, puis convertie en entier : jamais évaluée comme du code.
+  - id: resultat
+    type: python
+    description: "Calcul des jours fériés"
+    code: |
+      import datetime, json, pathlib, re
+
+      def sortie(titre, lignes, note=""):
+          print("FLOWPORTAL_RESULT=" + json.dumps({"title": titre, "rows": lignes, "note": note}, ensure_ascii=False))
+
+      def paques(an):
+          a, b, c = an % 19, an // 100, an % 100
+          d, e = b // 4, b % 4
+          f = (b + 8) // 25
+          g = (b - f + 1) // 3
+          h = (19 * a + b - d - g + 15) % 30
+          i, k = c // 4, c % 4
+          l = (32 + 2 * e + 2 * i - h - k) % 7
+          m = (a + 11 * h + 22 * l) // 451
+          mois = (h + l - 7 * m + 114) // 31
+          jour = (h + l - 7 * m + 114) % 31 + 1
+          return datetime.date(an, mois, jour)
+
+      def feries(an):
+          p = paques(an)
+          j = datetime.timedelta
+          return [
+              (datetime.date(an, 1, 1), "Jour de l'an"),
+              (p + j(days=1), "Lundi de Pâques"),
+              (datetime.date(an, 5, 1), "Fête du Travail"),
+              (datetime.date(an, 5, 8), "Victoire 1945"),
+              (p + j(days=39), "Ascension"),
+              (p + j(days=50), "Lundi de Pentecôte"),
+              (datetime.date(an, 7, 14), "Fête nationale"),
+              (datetime.date(an, 8, 15), "Assomption"),
+              (datetime.date(an, 11, 1), "Toussaint"),
+              (datetime.date(an, 11, 11), "Armistice 1918"),
+              (datetime.date(an, 12, 25), "Noël"),
+          ]
+
+      JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+      MOIS = ["", "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre",
+              "octobre", "novembre", "décembre"]
+
+      texte = re.sub(r"\s", "", pathlib.Path('output/{{run_id}}/annee.txt').read_text(encoding='utf-8'))
+      if not re.fullmatch(r"\d{4}", texte) or not 1900 <= int(texte) <= 2100:
+          sortie("Année invalide", [], "Saisissez une année entre 1900 et 2100, par exemple 2027.")
+          raise SystemExit(0)
+      an = int(texte)
+      lignes = []
+      for jour, nom in sorted(feries(an)):
+          lignes.append([nom, "{} {} {}".format(JOURS[jour.weekday()], jour.day if jour.day > 1 else "1er", MOIS[jour.month])])
+      weekend = sum(1 for jour, _ in feries(an) if jour.weekday() >= 5)
+      sortie("Jours fériés {}".format(an), lignes,
+             "{} tombent un week-end. En Alsace-Moselle s'ajoutent le Vendredi saint et le 26 décembre.".format(weekend))
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Calcul terminé."
