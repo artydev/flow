@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=../csflow.schema.json
-name: carburant-moins-cher
+name: "Carburant le moins cher"
+category: Transports
 description: >-
   Les stations les moins chères autour d'une adresse pour un carburant (Gazole, SP95, SP98, E10, E85, GPLc),
   dans un rayon de 10 km. Source : prix des carburants en France, flux instantané (data.economie.gouv.fr,

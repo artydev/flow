@@ -85,7 +85,10 @@ class PublicAccess:
             if card.get("error") or not card.get("ready"):
                 continue
             text = (card.get("summary") or card.get("description") or "").strip()
-            items.append({"filename": filename, "title": card.get("title") or filename, "summary": text[:240]})
+            category = _text(card.get("category"), 40) or "Autres"
+            items.append({"filename": filename, "title": card.get("title") or filename, "summary": text[:240],
+                          "category": category})
+        items.sort(key=lambda item: (item["category"].casefold(), str(item["title"]).casefold()))
         return items
 
     # ── lancement ────────────────────────────────────────────────────────────

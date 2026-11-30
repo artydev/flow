@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=../csflow.schema.json
-name: lieu-openstreetmap
+name: "Lieu sur OpenStreetMap"
+category: Cartes et territoire
 description: >-
   L'utilisateur saisit un lieu (ville, adresse, monument…). Le workflow ouvre OpenStreetMap
   sur ce lieu, dans un nouvel onglet : sur le portail hébergé, dans le navigateur de l'utilisateur ;

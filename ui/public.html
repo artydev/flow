@@ -11,6 +11,9 @@
   header p { font-size: 16px; }
   #theme-toggle-button { font-size: 13px; padding: 6px 12px; border-radius: 999px; }
 
+  .workflow-card[hidden] { display: none; }        /* le display:flex de .workflow-card l'emporterait sur [hidden] */
+  .category-bar { margin: 20px 0 0; }
+  .category-bar[hidden] { display: none; }
   .workflow-grid { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); margin-top: 24px; }
   .workflow-card.is-active { grid-column: 1 / -1; }   /* la carte lancée prend toute la largeur pour la saisie */
   .workflow-card { cursor: default; padding: 22px; gap: 14px; }
@@ -63,6 +66,7 @@
   <div class="status-chips"><button class="button-secondary" id="theme-toggle-button" type="button">Thème</button></div>
 </header>
 
+<div class="category-bar" id="category-bar" role="group" aria-label="Filtrer par catégorie" hidden></div>
 <div class="workflow-grid" id="list"></div>
 <div id="status" class="hint-text" role="status" aria-live="polite"></div>
 <footer class="pf-foot">Les cartes s'ouvrent dans un nouvel onglet.</footer>
@@ -229,6 +233,55 @@
     }).catch(function () { reset(); failure("Serveur injoignable."); });
   }
 
+  // ── Catégories : puces de filtre (mêmes classes que le portail), mémorisées dans l'adresse (#categorie=…) ──
+  var filter = "all";
+
+  function hue(name) {                          // teinte stable calculée depuis le nom
+    var h = 0;
+    for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
+    return h;
+  }
+
+  function applyFilter() {
+    Array.prototype.forEach.call(document.querySelectorAll("#list .workflow-card"), function (card) {
+      var shown = filter === "all" || card.dataset.category === filter || (token && active && active.card === card);
+      card.hidden = !shown;                     // pendant un lancement, sa carte reste visible même si l'on change de filtre
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("#category-bar button"), function (chip) {
+      chip.setAttribute("aria-pressed", String(chip.dataset.category === filter));
+    });
+    try { history.replaceState(null, "", filter === "all" ? location.pathname : "#categorie=" + encodeURIComponent(filter)); }
+    catch (error) { /* adresse non modifiable : sans importance */ }
+  }
+
+  function buildFilters(items) {
+    var names = [], counts = {};
+    items.forEach(function (item) {
+      if (!counts[item.category]) { counts[item.category] = 0; names.push(item.category); }
+      counts[item.category]++;
+    });
+    var bar = $("category-bar");
+    bar.textContent = "";
+    if (names.length < 2) { bar.hidden = true; return; }     // une seule catégorie : rien à filtrer
+    var wanted = "";
+    try { wanted = decodeURIComponent((location.hash.match(/^#categorie=(.+)$/) || [])[1] || ""); } catch (error) { wanted = ""; }
+    if (names.indexOf(wanted) !== -1) filter = wanted;
+    [["all", "Tous", items.length]].concat(names.map(function (n) { return [n, n, counts[n]]; })).forEach(function (entry) {
+      var chip = el("button", "button-secondary category-chip");
+      chip.type = "button"; chip.dataset.category = entry[0];
+      if (entry[0] !== "all") {
+        chip.style.setProperty("--cat-hue", hue(entry[0]));
+        chip.appendChild(el("i", "category-dot"));
+      }
+      chip.appendChild(document.createTextNode(entry[1] + " "));
+      chip.appendChild(el("span", "category-count", String(entry[2])));
+      chip.addEventListener("click", function () { filter = entry[0]; applyFilter(); });
+      bar.appendChild(chip);
+    });
+    bar.hidden = false;
+    applyFilter();
+  }
+
   var PIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
 
   fetch("/api/public/workflows").then(function (r) { return r.json(); }).then(function (data) {
@@ -243,6 +296,9 @@
     }
     items.forEach(function (item) {
       var card = el("div", "workflow-card");
+      card.dataset.category = item.category || "Autres";
+      var pill = el("span", "category-label", card.dataset.category);
+      pill.style.setProperty("--cat-hue", hue(card.dataset.category));
       var head = el("div", "pf-head");
       var icon = el("span", "pf-icon"); icon.innerHTML = PIN;          // SVG constant, aucun texte externe
       var title = String(item.title || ""); title = title.charAt(0).toUpperCase() + title.slice(1);
@@ -252,10 +308,11 @@
       button.addEventListener("click", function () { start(item, card); });
       footer.appendChild(button);
       var area = el("div", "pf-panel");
-      card.appendChild(head); card.appendChild(el("p", "", item.summary || ""));
+      card.appendChild(pill); card.appendChild(head); card.appendChild(el("p", "", item.summary || ""));
       card.appendChild(footer); card.appendChild(area);
       list.appendChild(card);
     });
+    buildFilters(items);
   }).catch(function () { say("Impossible de charger la liste.", true); });
 })();
 </script>

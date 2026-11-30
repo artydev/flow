@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=../csflow.schema.json
-name: carte-lieu
+name: "Carte d'un lieu"
+category: Cartes et territoire
 description: >-
   L'utilisateur saisit un lieu (ville, adresse, monument…). Le workflow géocode ce lieu
   via le serveur MCP geocontext (IGN), génère une page HTML avec une carte Plan IGN v2
