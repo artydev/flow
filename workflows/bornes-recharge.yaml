@@ -119,14 +119,29 @@ steps:
           raise SystemExit(0)
 
       lignes, lien = [], None
+      def direction(y, x):                        # point cardinal depuis l'adresse recherchée
+          cap = math.degrees(math.atan2((x - lon) * math.cos(math.radians(lat)), y - lat)) % 360
+          return ["nord", "nord-est", "est", "sud-est", "sud", "sud-ouest", "ouest", "nord-ouest"][int((cap + 22.5) // 45) % 8]
+
+      def propre(valeur):
+          return re.sub(r"\s+", " ", str(valeur or "")).strip()
+
+      lignes, lien = [], None
       for distance, y, x, tags in bornes[:5]:
-          nom = str(tags.get("name") or tags.get("operator") or tags.get("brand") or "Borne de recharge").strip()
-          morceaux = [nom]
-          if tags.get("operator") and str(tags.get("operator")).strip() != nom:
-              morceaux.append(str(tags["operator"]).strip())
-          prises = [libelle_prise for cle, libelle_prise in PRISES if tags.get(cle) not in (None, "", "no")]
+          nom = propre(tags.get("name"))
+          exploitant = propre(tags.get("operator") or tags.get("network") or tags.get("brand"))
+          if nom and exploitant and exploitant.lower() in nom.lower():
+              exploitant = ""
+          morceaux = [nom or exploitant or "Borne sans nom"]
+          if nom and exploitant:
+              morceaux.append("exploitée par " + exploitant)
+          prises = []
+          for cle, libelle_prise in PRISES:
+              valeur = str(tags.get(cle, "")).strip()
+              if valeur and valeur != "no":
+                  prises.append("{} × {}".format(valeur, libelle_prise) if re.fullmatch(r"[1-9]\d?", valeur) else libelle_prise)
           if prises:
-              morceaux.append(" / ".join(prises))
+              morceaux.append("prises : " + ", ".join(prises))
           kw = puissance(tags)
           if kw:
               morceaux.append("jusqu'à {} kW".format(("{:.0f}" if kw == int(kw) else "{:.1f}").format(kw).replace(".", ",")))
@@ -135,12 +150,16 @@ steps:
           frais = str(tags.get("fee", "")).lower()
           if frais in ("yes", "no"):
               morceaux.append("payant" if frais == "yes" else "gratuit")
+          if propre(tags.get("opening_hours")) == "24/7":
+              morceaux.append("ouverte 24 h/24")
           if str(tags.get("access", "")).lower() == "customers":
-              morceaux.append("réservé aux clients")
-          rue = " ".join(str(tags.get(k)) for k in ("addr:housenumber", "addr:street") if tags.get(k))
+              morceaux.append("réservée aux clients")
+          if not (prises or kw or frais in ("yes", "no") or re.fullmatch(r"\d{1,3}", str(tags.get("capacity", "")))):
+              morceaux.append("prises, puissance et tarif non renseignés sur OpenStreetMap")
+          rue = " ".join(propre(tags.get(k)) for k in ("addr:housenumber", "addr:street", "addr:city") if tags.get(k))
           if rue:
-              morceaux.append(rue)
-          lignes.append(["{} km".format("{:.1f}".format(distance).replace(".", ",")), " · ".join(morceaux)])
+              morceaux.append("adresse : " + rue)
+          lignes.append(["{} km · {}".format("{:.1f}".format(distance).replace(".", ","), direction(y, x)), " · ".join(morceaux)[:290]])
           if lien is None:
               lien = {"label": "Voir la plus proche sur la carte",
                       "url": "https://www.openstreetmap.org/?mlat={0:.6f}&mlon={1:.6f}#map=17/{0:.6f}/{1:.6f}".format(y, x)}

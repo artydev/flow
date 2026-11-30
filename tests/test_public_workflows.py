@@ -362,17 +362,33 @@ class BornesTests(unittest.TestCase):
         data = result_of(out)
         self.assertEqual(len(data["rows"]), 2)                               # privée et sans position écartées
         premiere, seconde = data["rows"]
-        self.assertRegex(premiere[0], r"^0,\d km$")
+        self.assertRegex(premiere[0], r"^0,\d km · nord-est$")
+        self.assertTrue(seconde[0].endswith("· nord"))
         self.assertIn("Rapide SA", premiere[1])
-        self.assertIn("CCS", premiere[1])
+        self.assertIn("prises : 4 × CCS", premiere[1])
         self.assertIn("jusqu'à 150 kW", premiere[1])                         # sortie en watts convertie
         self.assertIn("1 point de charge", premiere[1])
         self.assertIn("Parking Mairie", seconde[1])
-        for attendu in ("Type 2", "jusqu'à 22 kW", "2 points de charge", "payant", "3 Rue du Test"):
+        for attendu in ("exploitée par Ma Borne", "2 × Type 2", "jusqu'à 22 kW", "2 points de charge", "payant", "3 Rue du Test"):
             self.assertIn(attendu, seconde[1])
         self.assertIn("OpenStreetMap", data["note"])
         self.assertTrue(data["link"]["url"].startswith("https://www.openstreetmap.org/?mlat=49.257"))
         self.assertEqual(len(public_event_for(out)), 1)
+
+    def test_sparse_stations_say_what_is_missing(self):
+        pauvres = {"elements": [
+            {"type": "node", "lat": 49.2600, "lon": 3.0905, "tags": {"amenity": "charging_station"}},
+            {"type": "node", "lat": 49.2500, "lon": 3.0905, "tags": {"amenity": "charging_station", "name": "Mouv Oise",
+             "operator": "Mouv Oise", "opening_hours": "24/7", "addr:city": "Crépy"}}]}
+        lignes = result_of(self.lancer(overpass=pauvres))["rows"]
+        self.assertIn("Borne sans nom", lignes[0][1])
+        self.assertIn("non renseignés sur OpenStreetMap", lignes[0][1])
+        self.assertTrue(lignes[0][0].endswith("· nord"))
+        self.assertTrue(lignes[1][0].endswith("· sud"))
+        self.assertIn("ouverte 24 h/24", lignes[1][1])
+        self.assertNotIn("exploitée par", lignes[1][1])                      # même nom que l'exploitant : pas de doublon
+        self.assertIn("non renseignés", lignes[1][1])
+        self.assertTrue(all(len(v) <= 300 for _l, v in lignes))
 
     def test_overpass_query_uses_geocoded_numbers_and_identifies_the_app(self):
         self.lancer("x'; out;//")
