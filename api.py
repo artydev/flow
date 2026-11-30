@@ -86,7 +86,7 @@ def _json(payload, status: int = 200) -> Response:
                     media_type="application/json")
 
 
-PUBLIC_PAGES = ("/", "/public.html")             # accessibles sans jeton quand l'accès public est activé
+PUBLIC_PAGES = ("/", "/public.html", "/portal.css")   # accessibles sans jeton quand l'accès public est activé (la feuille de style du site, rien d'autre)
 
 
 def create_app(token: str | None = None, allowed_hosts: list | None = None,
