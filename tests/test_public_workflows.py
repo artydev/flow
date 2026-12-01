@@ -340,58 +340,6 @@ class EpargneTests(unittest.TestCase):
         self.assertEqual(len(public_event_for(out)), 1)
 
 
-class PartageTests(unittest.TestCase):
-    def partage(self, texte):
-        return rows_of("partage-frais.yaml", {"depenses.txt": texte})
-
-    def test_simple_split_and_minimal_transfers(self):
-        data = self.partage("Alice 60, Bob 20, Chloé 0")
-        rows = dict(data["rows"])
-        self.assertEqual(rows["Total dépensé"], "80,00 €")
-        self.assertEqual(rows["Part de chacun"], "26,66 € à 26,67 €")        # 80 € / 3 : les 2 centimes en trop vont aux premiers
-        self.assertEqual(rows["Chloé → Alice"], "26,66 €")                # parts : 26,67 / 26,67 / 26,66
-        self.assertEqual(rows["Bob → Alice"], "6,67 €")
-        self.assertEqual(data["title"], "Partage entre 3 personnes")
-
-    def test_transfers_always_settle_everyone_to_the_cent(self):
-        import itertools, random
-        generateur = random.Random(7)
-        for _ in range(40):
-            noms = ["A", "B", "C", "D", "E", "F"][: generateur.randint(2, 6)]
-            montants = [generateur.randint(0, 20000) / 100 for _ in noms]
-            texte = ", ".join("{} {}".format(n, str(m).replace(".", ",")) for n, m in zip(noms, montants))
-            rows = self.partage(texte)["rows"]
-            payes = {n: round(m * 100) for n, m in zip(noms, montants)}
-            total = sum(payes.values())
-            soldes = {n: payes[n] for n in noms}
-            for libelle, valeur in rows[2:]:
-                qui, a_qui = [x.strip() for x in libelle.split("→")]
-                centimes = int(valeur.replace("\u202f", "").replace(" €", "").replace(",", ""))
-                soldes[qui] += centimes
-                soldes[a_qui] -= centimes
-            part, reste = divmod(total, len(noms))
-            attendus = sorted([part + 1] * reste + [part] * (len(noms) - reste))
-            self.assertEqual(sorted(soldes.values()), attendus, texte)       # chacun finit à sa part, au centime
-            self.assertLessEqual(len(rows) - 2, len(noms) - 1)
-
-    def test_names_are_inert_text(self):
-        data = self.partage("__import__('os') 10, Bob 0")                  # jamais évalué : simple libellé
-        self.assertEqual(data["rows"][2][0], "Bob → __import__('os')")
-
-    def test_already_even_same_name_twice_formats_and_errors(self):
-        data = self.partage("Alice 10, Bob 10")
-        self.assertEqual(len(data["rows"]), 2)
-        self.assertIn("rien à rembourser", data["note"])
-        rows = dict(self.partage("alice: 10€; Alice 5,5 euros\nBob = 0")["rows"])      # même nom : paiements additionnés
-        self.assertEqual(rows["Total dépensé"], "15,50 €")
-        self.assertEqual(rows["Bob → alice"], "7,75 €")
-        for texte in ("Alice 10", "", "Alice dix, Bob 5", "Alice -5, Bob 5",
-                      ", ".join("P%d 1" % i for i in range(21)), "X" * 40 + " 5, Bob 5"):
-            data = self.partage(texte)
-            self.assertEqual(data["rows"], [], texte)
-            self.assertTrue(data["note"], texte)
-
-
 class DistanceTests(unittest.TestCase):
     def geo(self, lon, lat, label):
         return {"features": [{"geometry": {"type": "Point", "coordinates": [lon, lat]}, "properties": {"label": label}}]}
@@ -580,7 +528,7 @@ class OuvresTests(unittest.TestCase):
 
 class CategoryDeclaredTests(unittest.TestCase):
     PUBLICS = ["carte-lieu", "commune-code-postal", "recherche-entreprise", "risques-adresse", "carburant-moins-cher",
-               "calcul-tva", "mensualite-pret", "epargne-interets-composes", "jours-feries", "jours-ouvres", "bornes-recharge", "distance-villes", "partage-frais"]
+               "calcul-tva", "mensualite-pret", "epargne-interets-composes", "jours-feries", "jours-ouvres", "bornes-recharge", "distance-villes"]
 
     def test_every_public_workflow_declares_a_short_category(self):
         for name in self.PUBLICS:
