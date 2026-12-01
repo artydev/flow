@@ -81,6 +81,17 @@ def engine(public, app, event):
         app._run_busy.clear()
 
 
+class PagePositionTests(unittest.TestCase):
+    def test_position_card_never_sends_the_position_to_the_server(self):
+        page = (ROOT / "ui" / "public.html").read_text(encoding="utf-8")
+        debut = page.index("function locate(card)")
+        fin = page.index('fetch("/api/public/workflows")')
+        code = page[debut:fin]
+        self.assertIn("getCurrentPosition", code)
+        for interdit in ("fetch(", "post(", "XMLHttpRequest", "sendBeacon", "EventSource", "localStorage"):
+            self.assertNotIn(interdit, code)                  # ni envoi réseau, ni mémorisation de la position
+
+
 class PageStatsTests(unittest.TestCase):
     def test_public_page_loads_goatcounter_and_portal_does_not(self):
         public = (ROOT / "ui" / "public.html").read_text(encoding="utf-8")
