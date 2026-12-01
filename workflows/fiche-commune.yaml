@@ -1,0 +1,123 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Fiche d'une commune"
+category: Cartes et territoire
+description: >-
+  La fiche d'identité d'une commune française : code INSEE, codes postaux, département, région, population,
+  superficie, densité et position sur la carte. Source : API Géo (geo.api.gouv.fr), publique, sans clé.
+  Aucun prérequis : pas de serveur MCP, pas d'agent.
+
+steps:
+
+  - id: commune
+    type: user_input
+    description: "Nom de la commune"
+    prompt: "Quelle commune ? (ex : Villers-Cotterêts, ou avec le département : Saint-Denis 93)"
+    default: "Villers-Cotterêts"
+    required: true
+    save_as: output/{{run_id}}/commune.txt
+
+  # La saisie est lue dans un fichier et transmise à l'API comme paramètre d'URL encodé : jamais évaluée.
+  - id: resultat
+    type: python
+    description: "Recherche de la commune"
+    code: |
+      import json, pathlib, re, unicodedata, urllib.error, urllib.parse, urllib.request
+
+      def sortie(titre, lignes, note="", lien=None):
+          data = {"title": titre, "rows": lignes, "note": note}
+          if lien:
+              data["link"] = lien
+          print("FLOWPORTAL_RESULT=" + json.dumps(data, ensure_ascii=False))
+
+      def get(parametres):
+          url = "https://geo.api.gouv.fr/communes?" + urllib.parse.urlencode(parametres)
+          with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "FlowPortal"}), timeout=10) as r:
+              return json.load(r)
+
+      def simple(texte):                           # sans accents, minuscules, tirets et espaces unifiés
+          nu = unicodedata.normalize("NFD", str(texte)).encode("ascii", "ignore").decode()
+          return re.sub(r"[\s'’-]+", " ", nu).strip().lower()
+
+      def entier(n):
+          return "{:,}".format(n).replace(",", " ")
+
+      def decimal(x, chiffres=1):
+          return ("{:,.%df}" % chiffres).format(x).replace(",", " ").replace(".", ",")
+
+      saisie = re.sub(r"\s+", " ", pathlib.Path('output/{{run_id}}/commune.txt').read_text(encoding='utf-8')).strip()
+      m = re.fullmatch(r"(.+?)[\s,]+(\d{2,3}|2[AaBb])", saisie)        # « Saint-Denis 93 » : nom + département
+      nom, departement = (m.group(1).strip(), m.group(2).upper()) if m else (saisie, None)
+      if not 2 <= len(nom) <= 60:
+          sortie("Nom de commune invalide", [], "Saisissez le nom d'une commune française (2 à 60 caractères), par exemple Villers-Cotterêts.")
+          raise SystemExit(0)
+
+      requete = {"nom": nom, "boost": "population", "limit": 8, "format": "json"}
+      if departement:
+          requete["codeDepartement"] = departement
+      COMPLETS = "nom,code,codesPostaux,population,surface,centre,departement,region"
+      MINIMAUX = "nom,code,population,departement,region"                  # champs déjà éprouvés, en secours
+      try:
+          try:
+              communes = get(dict(requete, fields=COMPLETS))
+          except urllib.error.HTTPError as erreur:
+              if erreur.code != 400:
+                  raise
+              communes = get(dict(requete, fields=MINIMAUX))
+      except Exception:
+          sortie("Service momentanément indisponible", [], "Le service de l'API Géo ne répond pas. Réessayez dans un instant.")
+          raise SystemExit(0)
+      communes = [c for c in communes if isinstance(c, dict)]
+      if not communes:
+          sortie("Commune introuvable", [], "Aucune commune ne correspond à « {} ». Vérifiez l'orthographe.".format(nom[:60]))
+          raise SystemExit(0)
+
+      def description(c):
+          dep = c.get("departement") or {}
+          return "{} ({})".format(c.get("nom", "?"), dep.get("code", "?")) if dep.get("code") else str(c.get("nom", "?"))
+
+      exactes = [c for c in communes if simple(c.get("nom", "")) == simple(nom)]
+      if len(exactes) != 1 and not (len(communes) == 1):
+          lignes = []
+          for c in communes[:8]:
+              morceaux = ["INSEE " + str(c.get("code", "?"))]
+              if isinstance(c.get("population"), int):
+                  morceaux.append(entier(c["population"]) + " habitants")
+              postaux = [p for p in (c.get("codesPostaux") or []) if isinstance(p, str)][:3]
+              if postaux:
+                  morceaux.append("CP " + ", ".join(postaux))
+              lignes.append([description(c), " · ".join(morceaux)])
+          sortie("Plusieurs communes correspondent", lignes, "Précisez avec le numéro du département, par exemple : {} 93.".format(nom[:40]))
+          raise SystemExit(0)
+
+      c = (exactes or communes)[0]
+      dep, reg = c.get("departement") or {}, c.get("region") or {}
+      lignes = [["Commune", str(c.get("nom", "?"))], ["Code INSEE", str(c.get("code", "?"))]]
+      postaux = [p for p in (c.get("codesPostaux") or []) if isinstance(p, str)]
+      if postaux:
+          lignes.append(["Code postal" if len(postaux) == 1 else "Codes postaux", ", ".join(postaux[:12])])
+      if dep.get("nom"):
+          lignes.append(["Département", "{} ({})".format(dep["nom"], dep.get("code", "?"))])
+      if reg.get("nom"):
+          lignes.append(["Région", reg["nom"]])
+      population, surface = c.get("population"), c.get("surface")
+      if isinstance(population, int) and not isinstance(population, bool):
+          lignes.append(["Population", entier(population) + " habitants"])
+      if isinstance(surface, (int, float)) and not isinstance(surface, bool) and surface > 0:
+          km2 = surface / 100                         # l'API donne la surface en hectares
+          lignes.append(["Superficie", decimal(km2, 1 if km2 < 100 else 0) + " km²"])
+          if isinstance(population, int) and not isinstance(population, bool):
+              lignes.append(["Densité", decimal(population / km2, 0) + " hab./km²"])
+      lien = None
+      coordonnees = ((c.get("centre") or {}).get("coordinates") or [])
+      if len(coordonnees) == 2 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in coordonnees):
+          lon, lat = float(coordonnees[0]), float(coordonnees[1])
+          if -90 <= lat <= 90 and -180 <= lon <= 180:
+              lignes.append(["Centre de la commune", "{:.5f}, {:.5f}".format(lat, lon)])
+              lien = {"label": "Voir la commune sur la carte",
+                      "url": "https://www.openstreetmap.org/?mlat={0:.6f}&mlon={1:.6f}#map=13/{0:.6f}/{1:.6f}".format(lat, lon)}
+      sortie("Fiche de " + str(c.get("nom", "?")), lignes, "Source : API Géo (geo.api.gouv.fr).", lien)
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Recherche terminée pour « {{commune.output}} »."
