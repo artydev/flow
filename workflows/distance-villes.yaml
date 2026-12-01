@@ -1,0 +1,116 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Distance entre deux villes"
+category: Transports
+description: >-
+  Distance à vol d'oiseau entre deux villes ou adresses, avec la distance et la durée par la route quand le
+  service de l'IGN les fournit. Adresses géocodées par la Géoplateforme de l'IGN (sans clé) ; le calcul à vol
+  d'oiseau est fait localement. Aucun prérequis : pas de serveur MCP, pas d'agent.
+
+steps:
+
+  - id: depart
+    type: user_input
+    description: "Ville de départ"
+    prompt: "Ville ou adresse de départ ? (ex : Villers-Cotterêts)"
+    default: "Paris"
+    required: true
+    save_as: output/{{run_id}}/depart.txt
+
+  - id: arrivee
+    type: user_input
+    description: "Ville d'arrivée"
+    prompt: "Ville ou adresse d'arrivée ? (ex : Lyon)"
+    default: "Lyon"
+    required: true
+    save_as: output/{{run_id}}/arrivee.txt
+
+  # Les saisies sont lues dans des fichiers et passées au géocodeur comme paramètre d'URL encodé : jamais évaluées.
+  # Seules les coordonnées numériques renvoyées entrent dans la requête d'itinéraire.
+  - id: resultat
+    type: python
+    description: "Calcul de la distance"
+    code: |
+      import json, math, pathlib, urllib.parse, urllib.request
+
+      def sortie(titre, lignes, note="", lien=None):
+          data = {"title": titre, "rows": lignes, "note": note}
+          if lien:
+              data["link"] = lien
+          print("FLOWPORTAL_RESULT=" + json.dumps(data, ensure_ascii=False))
+
+      def get(url):
+          requete = urllib.request.Request(url, headers={"User-Agent": "FlowPortal/1.0 (+https://github.com/artydev/flow)"})
+          with urllib.request.urlopen(requete, timeout=15) as r:
+              return json.load(r)
+
+      def cause(erreur):
+          code = getattr(erreur, "code", None)
+          return "HTTP {}".format(code) if code else type(erreur).__name__
+
+      def localiser(texte):
+          geo = get("https://data.geopf.fr/geocodage/search?" + urllib.parse.urlencode({"q": texte, "limit": 1}))
+          trouve = (geo.get("features") or [None])[0]
+          if not trouve:
+              return None
+          lon, lat = float(trouve["geometry"]["coordinates"][0]), float(trouve["geometry"]["coordinates"][1])
+          return lat, lon, (trouve.get("properties") or {}).get("label") or texte
+
+      def vol_d_oiseau(a, b):
+          p1, p2 = math.radians(a[0]), math.radians(b[0])
+          x = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(b[1] - a[1]) / 2) ** 2
+          return 6371 * 2 * math.asin(math.sqrt(x))
+
+      def formater_km(valeur):
+          return ("{:.0f}" if valeur >= 100 else "{:.1f}").format(valeur).replace(".", ",") + " km"
+
+      depart = pathlib.Path('output/{{run_id}}/depart.txt').read_text(encoding='utf-8').strip()
+      arrivee = pathlib.Path('output/{{run_id}}/arrivee.txt').read_text(encoding='utf-8').strip()
+      if len(depart) < 2 or len(arrivee) < 2:
+          sortie("Saisie incomplète", [], "Indiquez une ville ou une adresse de départ et d'arrivée.")
+          raise SystemExit(0)
+
+      try:
+          a, b = localiser(depart), localiser(arrivee)
+      except Exception as erreur:
+          sortie("Service momentanément indisponible", [], "Le service de localisation des adresses ne répond pas ({}). Réessayez dans un instant.".format(cause(erreur)))
+          raise SystemExit(0)
+      for texte, point in ((depart, a), (arrivee, b)):
+          if point is None:
+              sortie("Lieu introuvable", [], "« {} » est introuvable : vérifiez l'orthographe ou précisez la commune.".format(texte[:60]))
+              raise SystemExit(0)
+
+      oiseau = vol_d_oiseau(a, b)
+      lignes = [["Départ", a[2]], ["Arrivée", b[2]], ["À vol d'oiseau", formater_km(oiseau)]]
+      note = "Le vol d'oiseau est la ligne droite entre les deux points ; la route est toujours plus longue."
+
+      # Distance et durée par la route (service Itinéraire de la Géoplateforme) : facultatives, jamais bloquantes.
+      if oiseau >= 0.05:
+          try:
+              requete = urllib.parse.urlencode({"resource": "bdtopo-osrm", "profile": "car", "optimization": "fastest",
+                                                "start": "{:.6f},{:.6f}".format(a[1], a[0]),
+                                                "end": "{:.6f},{:.6f}".format(b[1], b[0]),
+                                                "distanceUnit": "kilometer", "timeUnit": "minute"})
+              route = get("https://data.geopf.fr/navigation/itineraire?" + requete)
+              distance = float(route["distance"])
+              duree = float(route["duration"])
+              if str(route.get("distanceUnit", "kilometer")).lower().startswith("meter"):
+                  distance /= 1000
+              unite = str(route.get("timeUnit", "minute")).lower()
+              duree = duree * 60 if unite.startswith("hour") else duree / 60 if unite.startswith("second") else duree
+              if not (0.9 * oiseau <= distance <= 4 * oiseau + 5) or duree <= 0:
+                  raise ValueError("résultat incohérent")        # unité inattendue : on n'affiche rien plutôt qu'un chiffre faux
+              minutes = int(round(duree))
+              lignes.append(["Par la route", formater_km(distance)])
+              lignes.append(["Durée en voiture", ("{} h {:02d} min".format(minutes // 60, minutes % 60) if minutes >= 60 else "{} min".format(minutes))])
+              note = "Itinéraire le plus rapide en voiture, sans circulation ni péages. " + note
+          except Exception:
+              note = "La distance par la route n'a pas pu être calculée. " + note
+
+      lien = {"label": "Voir l'itinéraire sur la carte",
+              "url": "https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route={:.6f}%2C{:.6f}%3B{:.6f}%2C{:.6f}".format(a[0], a[1], b[0], b[1])}
+      sortie("{} → {}".format(a[2], b[2]), lignes, note, lien)
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Calcul terminé : {{depart.output}} → {{arrivee.output}}."
