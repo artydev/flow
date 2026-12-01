@@ -345,9 +345,67 @@
 
   var PIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
 
+  // ── « Ma position » : carte locale, sans serveur. Le navigateur demande l'autorisation, la position reste dans la page. ──
+  var LOCAL_POSITION = { filename: "__ma-position", local: true, title: "Ma position",
+    category: "Cartes et territoire",
+    summary: "Affiche vos coordonnées GPS (latitude, longitude, précision) pour les copier ou les partager. Votre position n'est jamais envoyée au serveur." };
+
+  function locate(card) {
+    var zone = card.querySelector(".pf-panel");
+    var launch = card.querySelector("button.launch");
+    zone.textContent = "";
+    if (!navigator.geolocation || !window.isSecureContext) {
+      zone.appendChild(el("div", "pf-error", "La localisation n'est pas disponible dans ce navigateur (connexion sécurisée requise)."));
+      return;
+    }
+    var wait = el("div", "pf-busy");
+    wait.appendChild(el("span", "pf-spinner"));
+    wait.appendChild(el("span", "", "En attente de l'autorisation de votre navigateur…"));
+    zone.appendChild(wait);
+    launch.disabled = true;
+    navigator.geolocation.getCurrentPosition(function (position) {
+      launch.disabled = false;
+      var lat = position.coords.latitude, lon = position.coords.longitude, accuracy = Math.round(position.coords.accuracy || 0);
+      var text = lat.toFixed(6) + ", " + lon.toFixed(6);
+      var map = "https://www.openstreetmap.org/?mlat=" + lat.toFixed(6) + "&mlon=" + lon.toFixed(6) + "#map=17/" + lat.toFixed(6) + "/" + lon.toFixed(6);
+      var box = el("div", "pf-card");
+      box.appendChild(el("h4", "", "Votre position"));
+      var dl = el("dl");
+      [["Latitude", lat.toFixed(6)], ["Longitude", lon.toFixed(6)], ["Précision", accuracy ? "à environ " + accuracy + " m près" : "inconnue"]].forEach(function (pair) {
+        dl.appendChild(el("dt", "", pair[0])); dl.appendChild(el("dd", "", pair[1]));
+      });
+      box.appendChild(dl);
+      var actions = el("div", "pf-row");
+      var copy = el("button", "button-primary", "Copier les coordonnées"); copy.type = "button";
+      copy.addEventListener("click", function () {
+        var done = function () { copy.textContent = "Copié ✓"; };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { copy.textContent = "Copie impossible"; });
+        else copy.textContent = "Copie impossible";
+      });
+      actions.appendChild(copy);
+      if (navigator.share) {
+        var share = el("button", "button-secondary", "Partager…"); share.type = "button";
+        share.addEventListener("click", function () { navigator.share({ title: "Ma position", text: text, url: map }).catch(function () {}); });
+        actions.appendChild(share);
+      }
+      var link = el("a", "button-secondary", "Voir sur la carte ↗");
+      link.href = map; link.target = "_blank"; link.rel = "noopener noreferrer";
+      actions.appendChild(link);
+      box.appendChild(actions);
+      box.appendChild(el("p", "pf-note", "Votre position reste dans votre navigateur : elle n'a pas été envoyée à ce site. Le lien et le partage donnent votre position exacte à qui les reçoit."));
+      zone.textContent = ""; zone.appendChild(box);
+    }, function (error) {
+      launch.disabled = false;
+      var messages = { 1: "Autorisation refusée. Autorisez la localisation pour ce site dans votre navigateur, puis réessayez.",
+                       2: "Position indisponible pour le moment (pas de signal ou de réseau).",
+                       3: "La localisation a pris trop de temps. Réessayez." };
+      zone.textContent = ""; zone.appendChild(el("div", "pf-error", messages[error && error.code] || "Localisation impossible."));
+    }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  }
+
   fetch("/api/public/workflows").then(function (r) { return r.json(); }).then(function (data) {
     var list = $("list");
-    var items = data.workflows || [];
+    var items = (data.workflows || []).concat([LOCAL_POSITION]);
     if (!items.length) {
       var empty = document.createElement("div");
       empty.className = "empty-state";
@@ -367,7 +425,8 @@
       head.appendChild(icon); head.appendChild(el("h3", "", title));
       var footer = el("div", "card-footer");
       var button = el("button", "button-primary launch", "Lancer"); button.type = "button";
-      button.addEventListener("click", function () { start(item, card); });
+      button.addEventListener("click", function () { if (item.local) locate(card); else start(item, card); });
+      if (item.local) button.textContent = "Obtenir ma position";
       footer.appendChild(button);
       var area = el("div", "pf-panel");
       card.appendChild(pill); card.appendChild(head); card.appendChild(el("p", "", item.summary || ""));
