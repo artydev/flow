@@ -146,7 +146,7 @@ class FicheCommuneTests(unittest.TestCase):
         self.assertEqual(lignes["Population"], "10\u202f500 habitants")
         self.assertEqual(lignes["Superficie"], "33,1 km²")                    # 3 310 ha
         self.assertEqual(lignes["Densité"], "317 hab./km²")
-        self.assertEqual(lignes["Centre de la commune"], "49.25670, 3.09050")
+        self.assertEqual(lignes["Centre (URI geo)"], "geo:49.25670,3.09050")
         self.assertTrue(data["link"]["url"].startswith("https://www.openstreetmap.org/?mlat=49.256700"))
         self.assertIn("nom=villers-cotterets", run_step.calls[0])
         self.assertEqual(len(public_event_for(out)), 1)

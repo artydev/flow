@@ -112,7 +112,7 @@ steps:
       if len(coordonnees) == 2 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in coordonnees):
           lon, lat = float(coordonnees[0]), float(coordonnees[1])
           if -90 <= lat <= 90 and -180 <= lon <= 180:
-              lignes.append(["Centre de la commune", "{:.5f}, {:.5f}".format(lat, lon)])
+              lignes.append(["Centre (URI geo)", "geo:{:.5f},{:.5f}".format(lat, lon)])      # RFC 5870 : geo:latitude,longitude
               lien = {"label": "Voir la commune sur la carte",
                       "url": "https://www.openstreetmap.org/?mlat={0:.6f}&mlon={1:.6f}#map=13/{0:.6f}/{1:.6f}".format(lat, lon)}
       sortie("Fiche de " + str(c.get("nom", "?")), lignes, "Source : API Géo (geo.api.gouv.fr).", lien)
