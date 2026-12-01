@@ -340,6 +340,41 @@ class EpargneTests(unittest.TestCase):
         self.assertEqual(len(public_event_for(out)), 1)
 
 
+class RemiseTests(unittest.TestCase):
+    def calc(self, texte):
+        return rows_of("remise-pourcentages.yaml", {"calcul.txt": texte})
+
+    def test_single_discount_increase_and_cumulated_discounts(self):
+        data = self.calc("80 -30%")
+        self.assertEqual(data["title"], "Prix final : 56,00 €")
+        self.assertEqual(dict(data["rows"])["Écart"], "-24,00 €")
+        self.assertEqual(self.calc("80 +20%")["title"], "Prix final : 96,00 €")
+        data = self.calc("80 -30% -10%")
+        self.assertEqual(dict(data["rows"])["Prix final"], "50,40 €")
+        self.assertEqual(dict(data["rows"])["Variation totale"], "-37 %")        # et non -40 %
+        self.assertIn("se multiplient", data["note"])
+        self.assertEqual(dict(self.calc("19,99 € -15 %")["rows"])["Prix final"], "16,99 €")   # 16,9915 arrondi
+        self.assertEqual(self.calc("1 200 -50%")["title"], "Prix final : 600,00 €")
+
+    def test_percentage_of_amount_evolution_and_price_before_discount(self):
+        data = self.calc("15% de 240")
+        self.assertEqual(dict(data["rows"])["Résultat"], "36,00")
+        data = self.calc("80 56")
+        self.assertEqual(data["title"], "Évolution : -30 %")
+        self.assertIn("+42,86 %", data["note"])                                  # pour revenir à 80
+        self.assertEqual(self.calc("80 -> 100")["title"], "Évolution : +25 %")
+        data = self.calc("56 après -30%")
+        self.assertEqual(dict(data["rows"])["Prix avant"], "80,00 €")
+
+    def test_edge_cases_and_inert_input(self):
+        self.assertEqual(self.calc("80 -100%")["title"], "Prix final : 0,00 €")
+        for texte in ("80 -101%", "0 5", "56 après -100%", "", "bonjour", "__import__('os')", "80 -30%%", "1e9 -5%",
+                      "9" * 13 + " -5%", "80 -3 0 %x"):
+            data = self.calc(texte)
+            self.assertEqual(data["title"], "Calcul impossible", texte)
+            self.assertTrue(data["note"], texte)
+
+
 class DistanceTests(unittest.TestCase):
     def geo(self, lon, lat, label):
         return {"features": [{"geometry": {"type": "Point", "coordinates": [lon, lat]}, "properties": {"label": label}}]}
@@ -528,7 +563,7 @@ class OuvresTests(unittest.TestCase):
 
 class CategoryDeclaredTests(unittest.TestCase):
     PUBLICS = ["carte-lieu", "commune-code-postal", "recherche-entreprise", "risques-adresse", "carburant-moins-cher",
-               "calcul-tva", "mensualite-pret", "epargne-interets-composes", "jours-feries", "jours-ouvres", "bornes-recharge", "distance-villes"]
+               "calcul-tva", "mensualite-pret", "epargne-interets-composes", "jours-feries", "jours-ouvres", "bornes-recharge", "distance-villes", "remise-pourcentages"]
 
     def test_every_public_workflow_declares_a_short_category(self):
         for name in self.PUBLICS:

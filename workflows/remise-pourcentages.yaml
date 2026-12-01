@@ -1,0 +1,127 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Remise et pourcentages"
+category: Argent et calculs
+description: >-
+  Calculs de pourcentages du quotidien : prix après une ou plusieurs remises (soldes, remises cumulées) ou une
+  hausse, pourcentage d'évolution entre deux valeurs, pourcentage d'un montant, prix avant remise. Calcul local
+  exact (décimal), sans service externe, sans clé, sans agent.
+
+steps:
+
+  - id: calcul
+    type: user_input
+    description: "Calcul à faire"
+    prompt: "Quel calcul ? Exemples : « 80 -30% » · « 80 -30% -10% » · « 80 +20% » · « 80 56 » (évolution) · « 15% de 240 » · « 56 après -30% » (prix avant remise)"
+    default: "80 -30%"
+    required: true
+    save_as: output/{{run_id}}/calcul.txt
+
+  # La saisie est lue dans un fichier et analysée par expressions régulières : jamais évaluée comme du code.
+  - id: resultat
+    type: python
+    description: "Calcul"
+    code: |
+      import json, pathlib, re
+      from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
+
+      def sortie(titre, lignes, note=""):
+          print("FLOWPORTAL_RESULT=" + json.dumps({"title": titre, "rows": lignes, "note": note}, ensure_ascii=False))
+
+      def arrondi(valeur, chiffres="0.01"):
+          return valeur.quantize(Decimal(chiffres), rounding=ROUND_HALF_UP)
+
+      def nombre(valeur):                           # 1 234,50 → "1 234,50"
+          texte = "{:,.2f}".format(arrondi(valeur)).replace(",", " ").replace(".", ",")
+          return texte
+
+      def prix(valeur):
+          return nombre(valeur) + " €"
+
+      def pourcent(valeur, signe=False):
+          texte = "{:+.2f}".format(arrondi(valeur)) if signe else "{:.2f}".format(arrondi(valeur))
+          texte = texte.rstrip("0").rstrip(".").replace(".", ",") if "." in texte else texte
+          return texte + " %"
+
+      def lire(texte):                              # accepte 1 234,5 · 1234.5 ; refuse le reste
+          propre = re.sub(r"[\s  ]", "", texte).replace(",", ".")
+          if not re.fullmatch(r"\d{1,12}(?:\.\d{1,4})?", propre):
+              raise ValueError(texte)
+          return Decimal(propre)
+
+      brut = pathlib.Path('output/{{run_id}}/calcul.txt').read_text(encoding='utf-8')
+      t = brut.lower().replace("−", "-").replace("–", "-").replace("euros", "").replace("euro", "").replace("eur", "").replace("€", "")
+      t = re.sub(r"\s+", " ", t).strip()
+      NOMBRE = r"\d[\d   ]*(?:[.,]\d+)?"
+      POURCENT = r"[+-]\s*\d+(?:[.,]\d+)?\s*%"
+      AIDE = ("Exemples : « 80 -30% », « 80 -30% -10% », « 80 +20% », « 80 56 » (évolution), « 15% de 240 », "
+              "« 56 après -30% » (prix avant remise).")
+
+      def invalide(message):
+          sortie("Calcul impossible", [], message)
+          raise SystemExit(0)
+
+      try:
+          # 1. prix et une ou plusieurs variations successives : « 80 -30% -10% »
+          m = re.fullmatch(r"(" + NOMBRE + r")\s*((?:" + POURCENT + r"\s*){1,5})", t)
+          if m:
+              depart = lire(m.group(1))
+              variations = [Decimal(v.replace(" ", "").replace("%", "").replace(",", ".")) for v in re.findall(POURCENT, m.group(2))]
+              courant, lignes = depart, [["Prix de départ", prix(depart)]]
+              for v in variations:
+                  if v < -100 or v > 10000:
+                      invalide("Une remise va jusqu'à 100 % et une hausse jusqu'à 10 000 %.")
+                  courant = courant * (1 + v / 100)
+                  lignes.append([("Après " + pourcent(v, True)), prix(courant)])
+              total = (courant / depart - 1) * 100 if depart else Decimal(0)
+              lignes.append(["Prix final", prix(courant)])
+              lignes.append(["Écart", prix(courant - depart)])
+              if len(variations) > 1:
+                  lignes.append(["Variation totale", pourcent(total, True)])
+                  note = "Les pourcentages se multiplient, ils ne s'additionnent pas : ici {} au total.".format(pourcent(total, True))
+              else:
+                  note = "Montants arrondis au centime."
+              sortie("Prix final : " + prix(courant), lignes, note)
+              raise SystemExit(0)
+
+          # 2. pourcentage d'un montant : « 15% de 240 »
+          m = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*%\s*(?:de|d')\s*(" + NOMBRE + r")", t)
+          if m:
+              p, base = Decimal(m.group(1).replace(",", ".")), lire(m.group(2))
+              resultat = base * p / 100
+              sortie("{} de {} = {}".format(pourcent(p), nombre(base), nombre(resultat)),
+                     [["Montant de départ", nombre(base)], ["Pourcentage", pourcent(p)], ["Résultat", nombre(resultat)],
+                      ["Reste", nombre(base - resultat)]], "Montants arrondis au centime.")
+              raise SystemExit(0)
+
+          # 3. prix avant remise : « 56 après -30% »
+          m = re.fullmatch(r"(" + NOMBRE + r")\s*apr[eè]s\s*(" + POURCENT + r")", t)
+          if m:
+              final, v = lire(m.group(1)), Decimal(m.group(2).replace(" ", "").replace("%", "").replace(",", "."))
+              if v <= -100 or v > 10000:
+                  invalide("Impossible de remonter à un prix de départ avec une remise de 100 % (ou plus).")
+              avant = final / (1 + v / 100)
+              sortie("Prix avant : " + prix(avant),
+                     [["Prix après", prix(final)], ["Variation appliquée", pourcent(v, True)], ["Prix avant", prix(avant)]],
+                     "Montants arrondis au centime.")
+              raise SystemExit(0)
+
+          # 4. évolution entre deux valeurs : « 80 56 », « 80 -> 56 »
+          m = re.fullmatch(r"(\d[\d.,]*)\s*(?:->|→|vers|à|a|puis)?\s+(\d[\d.,]*)", t)
+          if m:
+              debut, fin = lire(m.group(1)), lire(m.group(2))
+              if debut == 0:
+                  invalide("Impossible de calculer un pourcentage à partir de 0.")
+              evolution = (fin / debut - 1) * 100
+              sortie("Évolution : " + pourcent(evolution, True),
+                     [["Valeur de départ", nombre(debut)], ["Valeur d'arrivée", nombre(fin)],
+                      ["Évolution", pourcent(evolution, True)], ["Écart", nombre(fin - debut)]],
+                     "Pour revenir à la valeur de départ, il faudrait une variation de {}.".format(pourcent((debut / fin - 1) * 100, True)) if fin else "")
+              raise SystemExit(0)
+      except (ValueError, InvalidOperation):
+          invalide("Je n'ai pas compris les nombres. " + AIDE)
+      invalide("Je n'ai pas compris « {} ». ".format(brut.strip()[:60]) + AIDE)
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Calcul terminé."
