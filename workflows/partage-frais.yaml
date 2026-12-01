@@ -1,0 +1,89 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Partage de frais"
+category: Argent et calculs
+description: >-
+  Qui doit combien à qui pour partager une dépense à parts égales (voyage, cadeau, colocation) : indiquez ce
+  que chacun a payé, le calcul donne les virements les plus simples. Calcul local au centime près, sans
+  service externe, sans clé, sans agent.
+
+steps:
+
+  - id: depenses
+    type: user_input
+    description: "Participants et montants payés"
+    prompt: "Qui a payé combien ? Nom et montant, séparés par des virgules (ex : Alice 60, Bob 20, Chloé 0). 200 caractères au plus."
+    default: "Alice 60, Bob 20, Chloé 0"
+    required: true
+    save_as: output/{{run_id}}/depenses.txt
+
+  # La saisie est lue dans un fichier et analysée par expression régulière : jamais évaluée comme du code.
+  - id: resultat
+    type: python
+    description: "Calcul des remboursements"
+    code: |
+      import json, pathlib, re
+
+      def sortie(titre, lignes, note=""):
+          print("FLOWPORTAL_RESULT=" + json.dumps({"title": titre, "rows": lignes, "note": note}, ensure_ascii=False))
+
+      def euros(centimes):
+          signe = "-" if centimes < 0 else ""
+          centimes = abs(centimes)
+          entier = "{:,}".format(centimes // 100).replace(",", " ")
+          return "{}{},{:02d} €".format(signe, entier, centimes % 100)
+
+      texte = pathlib.Path('output/{{run_id}}/depenses.txt').read_text(encoding='utf-8')
+      morceaux = [m.strip() for m in re.split(r"[;\n]|,(?=\s*\D)", texte) if m.strip()]
+      paye = {}                                      # nom en minuscules -> [nom affiché, centimes]
+      for morceau in morceaux:
+          m = re.fullmatch(r"(.+?)[\s:=]+(\d+(?:[.,]\d{1,2})?)\s*(?:€|eur|euros?)?", morceau, re.I)
+          if not m:
+              sortie("Saisie non comprise", [], "Écrivez « Nom montant » séparés par des virgules, par exemple : Alice 60, Bob 20, Chloé 0. Je n'ai pas compris « {} ».".format(morceau[:40]))
+              raise SystemExit(0)
+          nom = re.sub(r"\s+", " ", m.group(1)).strip()
+          centimes = int(round(float(m.group(2).replace(",", ".")) * 100))
+          if len(nom) > 30 or centimes > 10**9:
+              sortie("Saisie non valide", [], "Un nom fait au plus 30 caractères et un montant reste raisonnable.")
+              raise SystemExit(0)
+          cle = nom.casefold()
+          if cle in paye:
+              paye[cle][1] += centimes             # le même nom écrit deux fois : ses paiements s'additionnent
+          else:
+              paye[cle] = [nom, centimes]
+      if len(paye) < 2 or len(paye) > 20:
+          sortie("Nombre de participants", [], "Indiquez entre 2 et 20 participants.")
+          raise SystemExit(0)
+
+      personnes = list(paye.values())
+      total = sum(c for _n, c in personnes)
+      n = len(personnes)
+      part, reste = divmod(total, n)                 # les centimes en trop sont répartis un par un : total exact
+      soldes = []
+      for i, (nom, centimes) in enumerate(personnes):
+          du = part + (1 if i < reste else 0)
+          soldes.append([nom, centimes - du])        # > 0 : doit recevoir ; < 0 : doit payer
+
+      crediteurs = sorted([s for s in soldes if s[1] > 0], key=lambda s: -s[1])
+      debiteurs = sorted([[s[0], -s[1]] for s in soldes if s[1] < 0], key=lambda s: -s[1])
+      virements, i, j = [], 0, 0
+      while i < len(debiteurs) and j < len(crediteurs):
+          montant = min(debiteurs[i][1], crediteurs[j][1])
+          virements.append((debiteurs[i][0], crediteurs[j][0], montant))
+          debiteurs[i][1] -= montant
+          crediteurs[j][1] -= montant
+          if debiteurs[i][1] == 0:
+              i += 1
+          if crediteurs[j][1] == 0:
+              j += 1
+
+      lignes = [["Total dépensé", euros(total)], ["Part de chacun", (euros(part) + " à " + euros(part + 1)) if reste else euros(part)]]
+      for qui, a_qui, montant in virements:
+          lignes.append(["{} → {}".format(qui, a_qui), euros(montant)])
+      note = ("{} virement{} suffisent pour que chacun ait payé sa part.".format(len(virements), "" if len(virements) == 1 else "s")
+              if virements else "Tout le monde a déjà payé sa part : rien à rembourser.")
+      sortie("Partage entre {} personnes".format(n), lignes, note)
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Partage calculé."
