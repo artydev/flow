@@ -340,6 +340,63 @@ class EpargneTests(unittest.TestCase):
         self.assertEqual(len(public_event_for(out)), 1)
 
 
+class DistanceTests(unittest.TestCase):
+    def geo(self, lon, lat, label):
+        return {"features": [{"geometry": {"type": "Point", "coordinates": [lon, lat]}, "properties": {"label": label}}]}
+
+    def lancer(self, depart="Paris", arrivee="Lyon", route=None, extra=None):
+        reponses = {"q=Paris": self.geo(2.3522, 48.8566, "Paris"), "q=Lyon": self.geo(4.8357, 45.7640, "Lyon"),
+                    "navigation/itineraire": route if route is not None else {"distance": 465.2, "duration": 280.0}}
+        reponses.update(extra or {})
+        return run_step("distance-villes.yaml", {"depart.txt": depart, "arrivee.txt": arrivee}, None, reponses)
+
+    def test_great_circle_and_route_are_shown(self):
+        out = self.lancer()
+        data = result_of(out)
+        lignes = dict(data["rows"])
+        self.assertEqual(data["title"], "Paris → Lyon")
+        self.assertRegex(lignes["À vol d'oiseau"], r"^39\d km$")                # Paris-Lyon : environ 392 km
+        self.assertEqual(lignes["Par la route"], "465 km")
+        self.assertEqual(lignes["Durée en voiture"], "4 h 40 min")
+        self.assertTrue(data["link"]["url"].startswith("https://www.openstreetmap.org/directions?"))
+        self.assertEqual(len(public_event_for(out)), 1)
+
+    def test_route_request_uses_only_numbers_from_the_geocoder(self):
+        self.lancer("Paris", "Lyon")
+        url = urllib.parse.unquote_plus(run_step.calls[2])
+        self.assertIn("start=2.352200,48.856600", url)
+        self.assertIn("end=4.835700,45.764000", url)
+
+    def test_route_in_meters_and_hours_is_converted_and_absurd_values_are_dropped(self):
+        lignes = dict(result_of(self.lancer(route={"distance": 465200, "duration": 4.5, "distanceUnit": "meter",
+                                                   "timeUnit": "hour"}))["rows"])
+        self.assertEqual(lignes["Par la route"], "465 km")
+        self.assertEqual(lignes["Durée en voiture"], "4 h 30 min")
+        data = result_of(self.lancer(route={"distance": 465200, "duration": 280}))      # mètres non annoncés : incohérent
+        self.assertNotIn("Par la route", dict(data["rows"]))
+        self.assertIn("n'a pas pu être calculée", data["note"])
+
+    def test_route_failure_keeps_the_straight_line(self):
+        data = result_of(self.lancer(route={"erreur": "x"}))
+        self.assertIn("À vol d'oiseau", dict(data["rows"]))
+        data = result_of(self.lancer(extra={"navigation/itineraire": OSError("boom")}))
+        self.assertIn("À vol d'oiseau", dict(data["rows"]))
+
+    def test_same_place_unknown_place_short_input_and_outage(self):
+        data = result_of(self.lancer("Paris", "Paris", extra={"q=Paris": self.geo(2.3522, 48.8566, "Paris")}))
+        self.assertEqual(dict(data["rows"])["À vol d'oiseau"], "0,0 km")
+        self.assertNotIn("Par la route", dict(data["rows"]))
+        out = run_step("distance-villes.yaml", {"depart.txt": "Paris", "arrivee.txt": "Zzzz"}, None,
+                       {"q=Paris": self.geo(2.35, 48.85, "Paris"), "q=Zzzz": {"features": []}})
+        self.assertEqual(result_of(out)["title"], "Lieu introuvable")
+        out = run_step("distance-villes.yaml", {"depart.txt": "a", "arrivee.txt": "Lyon"}, None, {})
+        self.assertEqual(result_of(out)["title"], "Saisie incomplète")
+        self.assertEqual(run_step.calls, [])
+        out = run_step("distance-villes.yaml", {"depart.txt": "Paris", "arrivee.txt": "Lyon"}, None,
+                       {"data.geopf.fr": OSError("down")})
+        self.assertIn("OSError", result_of(out)["note"])
+
+
 class BornesTests(unittest.TestCase):
     GEO = {"features": [{"geometry": {"type": "Point", "coordinates": [3.0905, 49.2567]},
                          "properties": {"label": "Villers-Cotterêts"}}]}
@@ -471,7 +528,7 @@ class OuvresTests(unittest.TestCase):
 
 class CategoryDeclaredTests(unittest.TestCase):
     PUBLICS = ["carte-lieu", "commune-code-postal", "recherche-entreprise", "risques-adresse", "carburant-moins-cher",
-               "calcul-tva", "mensualite-pret", "epargne-interets-composes", "jours-feries", "jours-ouvres", "bornes-recharge"]
+               "calcul-tva", "mensualite-pret", "epargne-interets-composes", "jours-feries", "jours-ouvres", "bornes-recharge", "distance-villes"]
 
     def test_every_public_workflow_declares_a_short_category(self):
         for name in self.PUBLICS:
