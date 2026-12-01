@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 import urllib.parse
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -124,6 +125,66 @@ class CommuneTests(unittest.TestCase):
         out = run_step("commune-code-postal.yaml", "code_postal.txt", "69001", {"geo.api": OSError("boom")})
         self.assertEqual(result_of(out)["title"], "Service momentanément indisponible")
         self.assertNotIn("boom", out)
+
+
+class FicheCommuneTests(unittest.TestCase):
+    VILLERS = {"nom": "Villers-Cotterêts", "code": "02810", "codesPostaux": ["02600"], "population": 10500,
+               "surface": 3310.0, "centre": {"type": "Point", "coordinates": [3.0905, 49.2567]},
+               "departement": {"code": "02", "nom": "Aisne"}, "region": {"code": "32", "nom": "Hauts-de-France"}}
+
+    def fiche(self, texte, reponse):
+        return run_step("fiche-commune.yaml", "commune.txt", texte, {"geo.api.gouv.fr": reponse})
+
+    def test_single_exact_match_gives_a_full_sheet(self):
+        out = self.fiche("villers-cotterets", [self.VILLERS, {"nom": "Villers-Cotterêts-sur-X", "code": "99999"}])
+        data = result_of(out)
+        lignes = dict(data["rows"])
+        self.assertEqual(data["title"], "Fiche de Villers-Cotterêts")
+        self.assertEqual(lignes["Code INSEE"], "02810")
+        self.assertEqual(lignes["Code postal"], "02600")
+        self.assertEqual(lignes["Département"], "Aisne (02)")
+        self.assertEqual(lignes["Population"], "10\u202f500 habitants")
+        self.assertEqual(lignes["Superficie"], "33,1 km²")                    # 3 310 ha
+        self.assertEqual(lignes["Densité"], "317 hab./km²")
+        self.assertEqual(lignes["Centre de la commune"], "49.25670, 3.09050")
+        self.assertTrue(data["link"]["url"].startswith("https://www.openstreetmap.org/?mlat=49.256700"))
+        self.assertIn("nom=villers-cotterets", run_step.calls[0])
+        self.assertEqual(len(public_event_for(out)), 1)
+
+    def test_several_communes_ask_for_the_department(self):
+        data = result_of(self.fiche("Saint-Denis", [
+            {"nom": "Saint-Denis", "code": "93066", "population": 150000, "codesPostaux": ["93200"], "departement": {"code": "93", "nom": "Seine-Saint-Denis"}},
+            {"nom": "Saint-Denis", "code": "97411", "population": 150000, "codesPostaux": ["97400"], "departement": {"code": "974", "nom": "La Réunion"}}]))
+        self.assertEqual(data["title"], "Plusieurs communes correspondent")
+        self.assertEqual(data["rows"][0][0], "Saint-Denis (93)")
+        self.assertIn("93", data["note"])
+        self.fiche("Saint-Denis 93", [])
+        self.assertIn("codeDepartement=93", run_step.calls[0])
+        self.fiche("Vaux 2a", [])
+        self.assertIn("codeDepartement=2A", run_step.calls[0])
+
+    def test_fallback_on_http_400_missing_fields_and_odd_values(self):
+        erreur = urllib.error.HTTPError("u", 400, "bad", {}, None)
+        out = run_step("fiche-commune.yaml", "commune.txt", "Lyon",
+                       {"codesPostaux": erreur, "geo.api.gouv.fr": [{"nom": "Lyon", "code": "69123", "population": 519127,
+                                                                      "departement": {"code": "69", "nom": "Rhône"}}]})
+        lignes = dict(result_of(out)["rows"])
+        self.assertEqual(lignes["Population"], "519\u202f127 habitants")
+        self.assertNotIn("Superficie", lignes)
+        bizarre = dict(self.VILLERS, population="beaucoup", surface=-5, centre={"coordinates": ["x", 1]}, codesPostaux=None)
+        data = result_of(self.fiche("Villers-Cotterêts", [bizarre]))
+        self.assertNotIn("Population", dict(data["rows"]))
+        self.assertNotIn("link", data)
+
+    def test_invalid_unknown_and_outage(self):
+        self.assertEqual(result_of(self.fiche("a", []))["title"], "Nom de commune invalide")
+        self.assertEqual(run_step.calls, [])
+        self.assertEqual(result_of(self.fiche("Zzzzville", []))["title"], "Commune introuvable")
+        out = self.fiche("Lyon", OSError("boom"))
+        self.assertEqual(result_of(out)["title"], "Service momentanément indisponible")
+        self.assertNotIn("boom", out)
+        data = result_of(self.fiche("__import__('os')", []))                # traité comme un simple nom, jamais évalué
+        self.assertEqual(data["title"], "Commune introuvable")
 
 
 class EntrepriseTests(unittest.TestCase):
@@ -563,7 +624,7 @@ class OuvresTests(unittest.TestCase):
 
 class CategoryDeclaredTests(unittest.TestCase):
     PUBLICS = ["carte-lieu", "commune-code-postal", "recherche-entreprise", "risques-adresse", "carburant-moins-cher",
-               "calcul-tva", "mensualite-pret", "epargne-interets-composes", "jours-feries", "jours-ouvres", "bornes-recharge", "distance-villes", "remise-pourcentages"]
+               "calcul-tva", "mensualite-pret", "epargne-interets-composes", "jours-feries", "jours-ouvres", "bornes-recharge", "distance-villes", "remise-pourcentages", "fiche-commune"]
 
     def test_every_public_workflow_declares_a_short_category(self):
         for name in self.PUBLICS:
