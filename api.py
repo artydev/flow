@@ -337,6 +337,23 @@ def _add_public_routes(api: FastAPI, public) -> None:
                             headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=300",
                                      "Content-Disposition": "inline"})
 
+    # ── pages HTML publiques : un workflow public écrit tmp/public/pages/<id>.html (id aléatoire de 22 caractères)
+    #    et donne au visiteur le lien https /api/public/page/<id>. Page servie dans un bac à sable sans script externe.
+    @api.get("/api/public/page/{page_id}")
+    def public_page(page_id: str):
+        if public.images is not None:
+            public.images.sweep()
+        target = public.images.page_file(page_id) if public.images is not None else None
+        if target is None:
+            return Response("Page introuvable ou expirée.", status_code=404, media_type="text/plain; charset=utf-8",
+                            headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
+        csp = ("sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; "
+               "script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
+               "form-action 'none'; frame-ancestors 'none'")
+        return FileResponse(target, media_type="text/html; charset=utf-8",
+                            headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
+                                     "Referrer-Policy": "no-referrer", "Content-Security-Policy": csp})
+
     # ── éditeur d'images public : la session est l'identifiant aléatoire de l'URL (créée par un workflow) ──
     editor_headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
 
