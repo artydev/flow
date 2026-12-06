@@ -90,3 +90,5 @@ output/
 csagent.log
 csagent.pid
 drafts.json
+.env
+.env

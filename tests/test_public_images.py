@@ -125,6 +125,18 @@ class LookupTests(unittest.TestCase):
         for bad in ("../app.py", "app.py", "A" * 22 + ".html", "A" * 22 + ".jpg/..", "A" * 21 + ".jpg", "", None):
             self.assertIsNone(self.images.result_file(bad), repr(bad))
 
+    def test_page_file_needs_a_random_identifier_and_expires(self):
+        ident = "P" * 22
+        (self.images.pages / (ident + ".html")).write_text("<p>ok</p>", encoding="utf-8")
+        self.assertIsNotNone(self.images.page_file(ident))
+        for bad in ("../app", "..", "", "P" * 21, "P" * 23, ident + ".html", None, 12):
+            self.assertIsNone(self.images.page_file(bad), repr(bad))
+        self.assertEqual(self.images.sweep(), 0)
+        self.now[0] += 61
+        self.assertEqual(self.images.sweep(), 1)
+        self.assertIsNone(self.images.page_file(ident))
+        self.assertTrue(self.images.pages.is_dir())                      # le dossier lui-même est gardé
+
     def test_sweep_also_removes_left_over_run_folders(self):
         failed_run = Path(self._tmp.name) / "image-edit-public_2026-11-30_20-48-51"
         failed_run.mkdir()
@@ -250,6 +262,19 @@ class UploadRouteTests(unittest.TestCase):
         for bad in ("../../app.py", "..%2F..%2Fapp.py", "app.py", "C" * 22 + ".html", "D" * 22 + ".jpg"):
             # « ../ » est normalisé par le client vers un autre chemin (refusé sans jeton) ; les autres noms : 404
             self.assertIn(self.client.get(f"/api/public/result/{bad}").status_code, (401, 404), bad)
+
+    def test_page_is_served_in_a_sandbox_by_random_name_only(self):
+        name = "Q" * 22
+        (self.images.pages / (name + ".html")).write_text("<h1>Bonjour</h1>", encoding="utf-8")
+        ok = self.client.get(f"/api/public/page/{name}")
+        self.assertEqual(ok.status_code, 200)
+        self.assertTrue(ok.headers["content-type"].startswith("text/html"))
+        self.assertIn("sandbox", ok.headers["content-security-policy"])
+        self.assertNotIn("allow-same-origin", ok.headers["content-security-policy"])
+        self.assertIn("default-src 'none'", ok.headers["content-security-policy"])
+        self.assertEqual(ok.headers["x-content-type-options"], "nosniff")
+        for bad in ("app.py", "Q" * 21, "Q" * 22 + ".html", "R" * 22, "..%2Fapp"):
+            self.assertIn(self.client.get(f"/api/public/page/{bad}").status_code, (401, 404), bad)
 
     def test_other_anonymous_paths_stay_closed(self):
         for url in ("/tmp/public/results/x.jpg", "/files/tmp/public/uploads/x.jpg", "/api/public/uploads"):

@@ -1,0 +1,11 @@
+.git
+__pycache__
+*.pyc
+.env
+output
+tmp
+recordings
+docs
+tests
+*.bat
+build

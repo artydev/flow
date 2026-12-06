@@ -43,6 +43,7 @@ class PublicImages:
         self.uploads = self.base / "uploads"
         self.results = self.base / "results"
         self.editor = self.base / "editor"
+        self.pages = self.base / "pages"
         self.editor_ttl = max(60, int(editor_ttl))
         self.editor_max_pixels = max(1_000_000, int(editor_max_pixels))
         self._slots = threading.BoundedSemaphore(2)      # au plus 2 retouches en même temps
@@ -54,6 +55,7 @@ class PublicImages:
         self.uploads.mkdir(parents=True, exist_ok=True)
         self.results.mkdir(parents=True, exist_ok=True)
         self.editor.mkdir(parents=True, exist_ok=True)
+        self.pages.mkdir(parents=True, exist_ok=True)
 
     # ── envoi ────────────────────────────────────────────────────────────────
     def store_upload(self, data: bytes) -> dict:
@@ -116,6 +118,17 @@ class PublicImages:
         candidate = self.results / name
         return candidate if candidate.is_file() else None
 
+    # ── pages HTML générées par un workflow public ──────────────────────────
+    def page_file(self, page_id: str):
+        """Page HTML d'après son identifiant (22 caractères aléatoires), ou None.
+
+        Le workflow écrit `<base>/pages/<id>.html` ; la page est servie sans jeton mais dans un bac à sable
+        (voir api.py) et supprimée après `ttl` secondes."""
+        if not isinstance(page_id, str) or not ID_RE.match(page_id):
+            return None
+        candidate = self.pages / (page_id + ".html")
+        return candidate if candidate.is_file() else None
+
     # ── ménage ───────────────────────────────────────────────────────────────
     def sweep(self) -> int:
         """Supprime les fichiers (envois, résultats) et les dossiers de lancement plus vieux que `ttl`.
@@ -126,7 +139,7 @@ class PublicImages:
         now = self._clock()
         try:
             run_dirs = [p for p in self.base.iterdir()
-                        if p.is_dir() and p not in (self.uploads, self.results, self.editor)]
+                        if p.is_dir() and p not in (self.uploads, self.results, self.editor, self.pages)]
         except OSError:
             run_dirs = []
         for path in run_dirs:
@@ -136,7 +149,8 @@ class PublicImages:
                     removed += 1
             except OSError:
                 pass
-        for folder, ttl in ((self.uploads, self.ttl), (self.results, self.ttl), (self.editor, self.editor_ttl)):
+        for folder, ttl in ((self.uploads, self.ttl), (self.results, self.ttl), (self.editor, self.editor_ttl),
+                            (self.pages, self.ttl)):
             try:
                 entries = list(folder.iterdir())
             except OSError:

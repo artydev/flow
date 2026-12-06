@@ -1,0 +1,397 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: calculatrice
+category: Argent et calculs
+description: >-
+  Affiche une calculatrice dans une page web, ouverte dans un nouvel onglet : opérations + − × ÷,
+  parenthèses, pourcentage, historique des derniers calculs. Accessible : tout se fait au clavier
+  (chiffres, opérateurs, Entrée, Retour arrière, Échap), les boutons ont un nom lisible par un lecteur d'écran,
+  les résultats sont annoncés, le focus est visible, les contrastes respectent le niveau AA et le thème clair
+  ou sombre suit le réglage du système. Le calcul est fait par un petit analyseur : rien n'est évalué comme du code.
+  Aucune saisie, aucun appel réseau. Fonctionne en local, dans le portail avec jeton et sur la page publique :
+  avec FLOWPORTAL_PUBLIC_BASE_URL (https) la page est publiée à une adresse aléatoire (/api/public/page/<id>, expire
+  après 15 minutes) servie dans un bac à sable ; sans cette variable, elle est servie par le portail avec jeton.
+
+steps:
+
+  # ── 1. Écriture de la page de la calculatrice ──────────────────────────────
+  - id: write_page
+    type: file_write
+    description: "Écriture de la page HTML de la calculatrice"
+    path: 'output/{{run_id}}/calculatrice.html'
+    content: |
+      <!DOCTYPE html>
+      <html lang="fr">
+      <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <meta name="color-scheme" content="light dark">
+      <title>Calculatrice</title>
+      <style>
+        :root{
+          --page:#eef3ee; --card:#ffffff; --ink:#16301f; --muted:#4a6252; --line:#cfdccf;
+          --key:#f1f5f1; --key-hover:#e4ece4; --key-ink:#16301f;
+          --op:#d8ecdc; --op-hover:#c6e3cc; --op-ink:#134d27;
+          --fn:#e9edf3; --fn-hover:#dbe2ec; --fn-ink:#24344f;
+          --eq:#1f7a3d; --eq-hover:#17642f; --eq-ink:#ffffff;
+          --focus:#0b57d0; --err:#a3281c;
+          --shadow:0 1px 2px rgba(20,40,25,.10),0 12px 28px -14px rgba(20,40,25,.30);
+        }
+        @media (prefers-color-scheme:dark){
+          :root{
+            --page:#0f1a13; --card:#16241b; --ink:#eaf5e6; --muted:#a9c2ae; --line:#2b4233;
+            --key:#1e3125; --key-hover:#27402f; --key-ink:#eaf5e6;
+            --op:#24503a; --op-hover:#2d6147; --op-ink:#d9f5e1;
+            --fn:#2a3447; --fn-hover:#344158; --fn-ink:#dbe4f5;
+            --eq:#6fd187; --eq-hover:#8fe0a2; --eq-ink:#0f1a13;
+            --focus:#8ab4ff; --err:#ff9b8f;
+            --shadow:0 1px 2px rgba(0,0,0,.4),0 12px 28px -14px rgba(0,0,0,.6);
+          }
+        }
+        *,*::before,*::after{box-sizing:border-box}
+        html{-webkit-text-size-adjust:100%}
+        body{
+          margin:0; min-height:100vh; min-height:100svh; display:grid; place-items:center;
+          padding:clamp(12px,4vw,40px); background:var(--page); color:var(--ink);
+          font:1rem/1.5 "Segoe UI","Gill Sans",Calibri,system-ui,sans-serif;
+        }
+        main{width:min(100%,380px)}
+        h1{margin:0 0 12px; font-size:1.25rem; line-height:1.2; font-weight:600; letter-spacing:.01em; text-align:center}
+        .calc{background:var(--card); border:1px solid var(--line); border-radius:24px; padding:16px; box-shadow:var(--shadow)}
+
+        .screen{
+          min-height:112px; padding:14px 16px; margin-bottom:14px; border-radius:16px;
+          background:var(--page); border:1px solid var(--line);
+          display:flex; flex-direction:column; justify-content:flex-end; align-items:flex-end; gap:4px;
+          overflow:hidden; text-align:right;
+        }
+        .expr{margin:0; min-height:1.5em; max-width:100%; color:var(--muted); font-size:1.05rem; overflow-wrap:anywhere}
+        .result{margin:0; max-width:100%; font-size:2.4rem; line-height:1.15; font-weight:600; font-variant-numeric:tabular-nums; overflow-wrap:anywhere}
+        .result.is-error{color:var(--err); font-size:1.2rem; line-height:1.3}
+
+        .pad{display:grid; grid-template-columns:repeat(4,1fr); gap:10px}
+        .pad button{
+          min-height:58px; border:0; border-radius:16px; cursor:pointer;
+          font-family:inherit; font-weight:600; font-size:1.35rem; line-height:1; color:var(--key-ink); background:var(--key);
+          transition:background-color .15s, transform .08s;
+        }
+        .pad button:hover{background:var(--key-hover)}
+        .pad button:active,.pad button.is-pressed{transform:scale(.96)}
+        .pad .op{background:var(--op); color:var(--op-ink)}
+        .pad .op:hover{background:var(--op-hover)}
+        .pad .fn{background:var(--fn); color:var(--fn-ink)}
+        .pad .fn:hover{background:var(--fn-hover)}
+        .pad .eq{grid-column:1 / -1; background:var(--eq); color:var(--eq-ink); font-size:1.5rem}
+        .pad .eq:hover{background:var(--eq-hover)}
+        :where(button,summary):focus-visible{outline:3px solid var(--focus); outline-offset:3px}
+
+        details{margin-top:14px; border-top:1px solid var(--line); padding-top:10px}
+        summary{cursor:pointer; padding:8px 4px; font-weight:600; border-radius:8px}
+        .hist{list-style:none; margin:6px 0 0; padding:0; display:grid; gap:4px}
+        .hist button{
+          width:100%; min-height:44px; padding:8px 12px; text-align:right; cursor:pointer;
+          border:1px solid var(--line); border-radius:10px; background:transparent; color:var(--ink); font:inherit;
+        }
+        .hist button:hover{background:var(--key-hover)}
+        .hist .e{display:block; color:var(--muted); font-size:.9rem}
+        .hist .r{font-weight:600}
+        .empty{margin:6px 4px; color:var(--muted)}
+        .clear-hist{margin-top:8px; min-height:44px; padding:8px 14px; border:1px solid var(--line); border-radius:10px; background:transparent; color:var(--ink); font:inherit; cursor:pointer}
+        .clear-hist:hover{background:var(--key-hover)}
+        .hint{margin:14px 4px 0; color:var(--muted); font-size:.9rem; text-align:center}
+        .sr-only{position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0}
+
+        @media (max-width:340px){ .pad{gap:8px} .pad button{min-height:52px; font-size:1.2rem} .result{font-size:2rem} }
+        @media (forced-colors:active){ .pad button,.hist button,.clear-hist{border:1px solid ButtonText} }
+        @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+      </style>
+      </head>
+      <body>
+      <main>
+        <h1 id="titre">Calculatrice</h1>
+        <div class="calc" role="group" aria-labelledby="titre">
+          <div class="screen">
+            <p class="expr" id="expr" aria-label="Calcul en cours"></p>
+            <p class="result" id="result" aria-label="Résultat">0</p>
+          </div>
+          <p class="sr-only" id="annonce" role="status" aria-live="polite" aria-atomic="true"></p>
+
+          <div class="pad" role="group" aria-label="Clavier de la calculatrice">
+            <button type="button" class="fn" data-k="AC" aria-label="Tout effacer">AC</button>
+            <button type="button" class="fn" data-k="BS" aria-label="Effacer le dernier caractère">⌫</button>
+            <button type="button" class="fn" data-k="(" aria-label="Parenthèse ouvrante">(</button>
+            <button type="button" class="fn" data-k=")" aria-label="Parenthèse fermante">)</button>
+
+            <button type="button" data-k="7">7</button>
+            <button type="button" data-k="8">8</button>
+            <button type="button" data-k="9">9</button>
+            <button type="button" class="op" data-k="÷" aria-label="divisé par">÷</button>
+
+            <button type="button" data-k="4">4</button>
+            <button type="button" data-k="5">5</button>
+            <button type="button" data-k="6">6</button>
+            <button type="button" class="op" data-k="×" aria-label="multiplié par">×</button>
+
+            <button type="button" data-k="1">1</button>
+            <button type="button" data-k="2">2</button>
+            <button type="button" data-k="3">3</button>
+            <button type="button" class="op" data-k="−" aria-label="moins">−</button>
+
+            <button type="button" data-k="0">0</button>
+            <button type="button" data-k="." aria-label="virgule">,</button>
+            <button type="button" class="op" data-k="%" aria-label="pour cent">%</button>
+            <button type="button" class="op" data-k="+" aria-label="plus">+</button>
+
+            <button type="button" class="eq" data-k="=" aria-label="égale">=</button>
+          </div>
+
+          <details id="histo">
+            <summary>Historique</summary>
+            <ul class="hist" id="hist" aria-label="Derniers calculs"></ul>
+            <p class="empty" id="vide">Aucun calcul pour le moment.</p>
+            <button type="button" class="clear-hist" id="clear-hist" hidden>Effacer l'historique</button>
+          </details>
+        </div>
+        <p class="hint">Au clavier : chiffres, + − × ÷, Entrée pour égale, Retour arrière pour corriger, Échap pour tout effacer.</p>
+      </main>
+
+      <script>
+      (function () {
+        "use strict";
+        var OPS = "+−×÷";
+        var exprEl = document.getElementById("expr");
+        var resEl = document.getElementById("result");
+        var say = document.getElementById("annonce");
+        var histEl = document.getElementById("hist");
+        var emptyEl = document.getElementById("vide");
+        var clearHist = document.getElementById("clear-hist");
+
+        var expr = "";          // calcul saisi, avec les symboles + − × ÷ ( ) % et le point décimal
+        var shown = "0";        // résultat affiché
+        var done = false;       // vrai juste après « = »
+        var history = [];
+
+        function fmtNumber(n) {
+          if (!isFinite(n)) return "Erreur";
+          n = Number(n.toPrecision(12));
+          var abs = Math.abs(n);
+          if (abs !== 0 && (abs >= 1e15 || abs < 1e-9)) return n.toExponential(6).replace(/\.?0+e/, "e").replace(".", ",");
+          return n.toLocaleString("fr-FR", { maximumFractionDigits: 10 });
+        }
+        function fmtExpr(s) { return s.replace(/\./g, ","); }
+
+        /* ── Évaluateur sûr (aucun eval) : + − × ÷, parenthèses, moins unaire, % ── */
+        function evaluate(src) {
+          var s = src, i = 0;
+          var open = (s.match(/\(/g) || []).length - (s.match(/\)/g) || []).length;
+          while (open-- > 0) s += ")";
+          function peek() { return s.charAt(i); }
+          function fail(msg) { throw new Error(msg); }
+
+          function number() {
+            var m = /^\d*\.?\d+|^\d+\.?/.exec(s.slice(i));
+            if (!m) fail("Calcul incomplet");
+            i += m[0].length;
+            return parseFloat(m[0]);
+          }
+          function primary() {
+            if (peek() === "(") {
+              i++;
+              var v = sum().value;
+              if (peek() !== ")") fail("Parenthèse manquante");
+              i++;
+              return v;
+            }
+            return number();
+          }
+          function factor() {              // renvoie { value, pct } ; pct = pourcentage « nu »
+            var c = peek();
+            if (c === "−") { i++; var f = factor(); return { value: -f.value, pct: false }; }
+            if (c === "+") { i++; return factor(); }
+            var v = primary(), pct = false;
+            while (peek() === "%") { i++; v = v / 100; pct = true; }
+            return { value: v, pct: pct };
+          }
+          function product() {
+            var left = factor(), only = left.pct;
+            while (peek() === "×" || peek() === "÷") {
+              var op = s.charAt(i++), right = factor();
+              if (op === "÷") { if (right.value === 0) fail("Division par zéro impossible"); left.value = left.value / right.value; }
+              else left.value = left.value * right.value;
+              only = false;
+            }
+            return { value: left.value, pct: only };
+          }
+          function sum() {
+            var left = product().value;
+            while (peek() === "+" || peek() === "−") {
+              var op = s.charAt(i++), right = product();
+              var amount = right.pct ? left * right.value : right.value;   // 200 + 10 % = 220
+              left = op === "+" ? left + amount : left - amount;
+            }
+            return { value: left };
+          }
+          var out = sum().value;
+          if (i < s.length) fail("Calcul incomplet");
+          return out;
+        }
+
+        /* ── Affichage ── */
+        function render(isError) {
+          exprEl.textContent = fmtExpr(expr);
+          resEl.textContent = shown;
+          resEl.classList.toggle("is-error", !!isError);
+        }
+        function announce(text) { say.textContent = ""; setTimeout(function () { say.textContent = text; }, 30); }
+        function lastChar() { return expr.charAt(expr.length - 1); }
+        function currentNumber() { var m = /[\d.]*$/.exec(expr); return m ? m[0] : ""; }
+
+        /* ── Saisie ── */
+        function press(k) {
+          var isDigit = /^\d$/.test(k);
+          if (k === "AC") { expr = ""; shown = "0"; done = false; render(); announce("Tout effacé"); return; }
+          if (k === "BS") {
+            if (done) { expr = ""; shown = "0"; done = false; render(); announce("Effacé"); return; }
+            expr = expr.slice(0, -1); shown = "0"; render(); announce(expr ? "Dernier caractère effacé" : "Effacé"); return;
+          }
+          if (k === "=") { equals(); return; }
+
+          if (done) {                       // après un résultat : un chiffre repart de zéro, un opérateur continue
+            var keep = shown;
+            var startsNew = isDigit || k === "." || k === "(";
+            expr = startsNew ? "" : keep.replace(/\s| | /g, "").replace(",", ".");
+            done = false;
+            if (!startsNew && expr.charAt(0) === "-") expr = "−" + expr.slice(1);
+          }
+
+          var last = lastChar();
+          if (isDigit) {
+            if (last === ")" || last === "%") expr += "×";
+            expr += k;
+          } else if (k === ".") {
+            if (currentNumber().indexOf(".") !== -1) return;
+            if (last === ")" || last === "%") expr += "×";
+            expr += (/\d$/.test(last) ? "." : "0.");
+          } else if (k === "(") {
+            if (/[\d.)%]/.test(last)) expr += "×";
+            expr += "(";
+          } else if (k === ")") {
+            var opened = (expr.match(/\(/g) || []).length - (expr.match(/\)/g) || []).length;
+            if (opened <= 0 || last === "(" || OPS.indexOf(last) !== -1) return;
+            expr += ")";
+          } else if (k === "%") {
+            if (!/[\d)]/.test(last)) return;
+            expr += "%";
+          } else if (OPS.indexOf(k) !== -1) {
+            if (expr === "" || last === "(") { if (k === "−") { expr += "−"; shown = "0"; render(); } return; }
+            if (OPS.indexOf(last) !== -1) {
+              if (k === "−" && (last === "×" || last === "÷")) expr += "−";    // 5 × −2
+              else expr = expr.replace(/[+−×÷]+$/, k);
+            } else expr += k;
+          }
+          shown = "0"; render();
+        }
+
+        function equals() {
+          if (!expr) return;
+          var cleaned = expr.replace(/[+−×÷]+$/, "");
+          if (!cleaned) return;
+          try {
+            var value = evaluate(cleaned);
+            var text = fmtNumber(value);
+            if (text === "Erreur") throw new Error("Résultat trop grand");
+            var closed = cleaned + new Array(Math.max(0, (cleaned.match(/\(/g) || []).length - (cleaned.match(/\)/g) || []).length) + 1).join(")");
+            history.unshift({ e: fmtExpr(closed), r: text });
+            history = history.slice(0, 8);
+            exprEl.textContent = fmtExpr(closed) + " =";
+            shown = text; resEl.textContent = text; resEl.classList.remove("is-error");
+            done = true; expr = "";
+            renderHistory();
+            announce(fmtExpr(closed).replace(/−/g, " moins ").replace(/×/g, " fois ").replace(/÷/g, " divisé par ").replace(/%/g, " pour cent ") + " égale " + text);
+          } catch (err) {
+            var msg = err.message || "Calcul impossible";
+            shown = msg; done = false; render(true); announce("Erreur : " + msg);
+            expr = "";
+          }
+        }
+
+        /* ── Historique ── */
+        function renderHistory() {
+          histEl.innerHTML = "";
+          history.forEach(function (h) {
+            var li = document.createElement("li");
+            var b = document.createElement("button");
+            b.type = "button";
+            b.setAttribute("aria-label", "Reprendre le résultat " + h.r + " du calcul " + h.e);
+            var e = document.createElement("span"); e.className = "e"; e.textContent = h.e + " =";
+            var r = document.createElement("span"); r.className = "r"; r.textContent = h.r;
+            b.appendChild(e); b.appendChild(r);
+            b.addEventListener("click", function () {
+              expr = h.r.replace(/\s| | /g, "").replace(",", ".").replace(/^-/, "−");
+              shown = "0"; done = false; render(); announce("Résultat " + h.r + " repris");
+            });
+            li.appendChild(b); histEl.appendChild(li);
+          });
+          emptyEl.hidden = history.length > 0;
+          clearHist.hidden = history.length === 0;
+        }
+        clearHist.addEventListener("click", function () { history = []; renderHistory(); announce("Historique effacé"); });
+
+        /* ── Souris, toucher et clavier ── */
+        document.querySelector(".pad").addEventListener("click", function (ev) {
+          var b = ev.target.closest("button[data-k]");
+          if (b) press(b.getAttribute("data-k"));
+        });
+
+        var KEYMAP = { "*": "×", "x": "×", "X": "×", "/": "÷", "-": "−", ",": ".", "Enter": "=", "=": "=",
+                       "Backspace": "BS", "Escape": "AC", "Delete": "AC" };
+        document.addEventListener("keydown", function (ev) {
+          if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+          var t = ev.target;
+          if (t && t.closest && t.closest("button, summary") && (ev.key === "Enter" || ev.key === " ")) return;   // activation native
+          var k = KEYMAP[ev.key] || ev.key;
+          var accepted = /^\d$/.test(k) || (k.length === 1 && "+−×÷().%".indexOf(k) !== -1) || k === "=" || k === "BS" || k === "AC";
+          if (accepted) {
+            ev.preventDefault();
+            press(k);
+            var btn = document.querySelector('.pad button[data-k="' + (k === "." ? "." : k) + '"]');
+            if (btn) { btn.classList.add("is-pressed"); setTimeout(function () { btn.classList.remove("is-pressed"); }, 120); }
+          }
+        });
+
+        render(); renderHistory();
+      })();
+      </script>
+      </body>
+      </html>
+
+  # ── 2. Publication et ouverture dans un nouvel onglet ──────────────────────
+  - id: open_html
+    type: python
+    description: "Ouverture de la calculatrice dans un nouvel onglet"
+    continue_on_error: true
+    code: |
+      import os, pathlib, secrets, shutil, webbrowser
+
+      page = "output/{{run_id}}/calculatrice.html"
+      base = (os.environ.get("FLOWPORTAL_PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+
+      if base.startswith("https://"):
+          # Page publique : copie sous un nom aléatoire dans le dossier des pages, servie sans jeton par le portail
+          # (/api/public/page/<id>, bac à sable, supprimée au bout de quelques minutes).
+          page_id = secrets.token_urlsafe(16)
+          folder = pathlib.Path("tmp/public/pages")
+          folder.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(page, folder / (page_id + ".html"))
+          print("FLOWPORTAL_OPEN=" + base + "/api/public/page/" + page_id)
+      else:
+          # Portail avec jeton : le navigateur de l'utilisateur ouvre le fichier produit (/files/...).
+          print("FLOWPORTAL_OPEN=" + page)
+          # Exécution locale (python app.py / exe) : nouvel onglet dans le navigateur par défaut.
+          if not webbrowser.open_new_tab(pathlib.Path(page).resolve().as_uri()):
+              print("Calculatrice : " + page)
+
+  # ── 3. Fin ─────────────────────────────────────────────────────────────────
+  - id: done
+    type: log
+    level: success
+    message: "Calculatrice prête : output/{{run_id}}/calculatrice.html, ouverte dans un nouvel onglet."

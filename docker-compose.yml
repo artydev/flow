@@ -1,0 +1,19 @@
+services:
+  flowportal:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:8000:8000"   # joignable uniquement par nginx (sur l'hote)
+    volumes:
+      - flowportal_data:/app
+    # Un workflow peut lancer des commandes : on limite la casse.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 1g
+    pids_limit: 256
+
+volumes:
+  flowportal_data:
