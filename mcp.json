@@ -7,6 +7,8 @@
       "cwd": "."
     }, 
      "geocontext": { "url": "https://geollm.beta.ign.fr/geocontext/mcp" },
-    "carto":      { "url": "https://geollm.beta.ign.fr/carto/mcp" }
+     "carto":      { "url": "https://geollm.beta.ign.fr/carto/mcp" },
+     "datagouv": { "url": "https://mcp.data.gouv.fr/mcp" },
+      "service-public": { "url": "https://mcp-service-public.nhaultcoeur.workers.dev/mcp" }
   }
 }
