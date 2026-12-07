@@ -78,7 +78,7 @@
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var token = null, source = null;
+  var token = null, source = null, generation = 0;
 
   // Thème : mêmes choix et même clé de stockage que le portail ; sans choix, on suit le système.
   var THEMES = [["light", "Clair"], ["dark", "Sombre"], ["dracula", "Dracula"], ["yaru", "Yaru"], ["nocturne", "Nocturne"]];
@@ -137,6 +137,8 @@
   }
 
   function reset() {
+    stopRetry();
+    generation++;                               // une réponse tardive d'une tentative annulée sera ignorée
     if (source) { source.close(); source = null; }
     token = null;
     Array.prototype.forEach.call(document.querySelectorAll("#list button.launch"), function (b) { b.disabled = false; });
@@ -274,7 +276,50 @@
     active = { card: card, panel: card.querySelector(".pf-panel") };
     card.classList.add("is-active");
     busy("Lancement…");
+    attempt(item, 0);
+  }
+
+  // Le portail n'exécute qu'un lancement à la fois : s'il est occupé, la page réessaie seule (toutes les 5 s, 12 fois
+  // au plus, soit une minute) au lieu d'afficher une erreur. « Annuler » arrête les nouvelles tentatives.
+  var RETRY_SECONDS = 5, RETRY_MAX = 12, retryTimer = null;
+
+  function stopRetry() { if (retryTimer) { clearInterval(retryTimer); clearTimeout(retryTimer); retryTimer = null; } }
+
+  function waitAndRetry(item, tries) {
+    var left = RETRY_SECONDS;
+    var row = el("div", "pf-busy");
+    row.setAttribute("role", "status");
+    row.appendChild(el("span", "pf-spinner"));
+    var message = el("span", "");
+    row.appendChild(message);
+    var cancel = el("button", "button-secondary", "Annuler"); cancel.type = "button";
+    row.appendChild(cancel);
+    function show() { message.textContent = "Un autre lancement est en cours, nouvelle tentative dans " + left + " s"; }
+    show();
+    panel(row);
+    cancel.addEventListener("click", function () { stopRetry(); reset(); panel(null); });
+    stopRetry();
+    retryTimer = setInterval(function () {
+      left--;
+      if (left > 0) { show(); return; }
+      stopRetry();
+      busy("Nouvelle tentative…");
+      attempt(item, tries);
+    }, 1000);
+  }
+
+  function attempt(item, tries) {
+    var mine = generation;
     post("/api/public/run", { workflow: item.filename }).then(function (data) {
+      if (mine !== generation) {                // annulé entre-temps : si un lancement a démarré malgré tout, on l'arrête
+        if (data.ok && data.token) post("/api/public/cancel", { token: data.token });
+        return;
+      }
+      if (!data.ok && data.busy) {
+        if (tries + 1 >= RETRY_MAX) { reset(); failure("Le service reste occupé. Réessayez dans quelques minutes."); return; }
+        waitAndRetry(item, tries + 1);
+        return;
+      }
       if (!data.ok) { reset(); failure(data.error || "Lancement impossible."); return; }
       token = data.token;
       source = new EventSource("/api/public/events?token=" + encodeURIComponent(token));
@@ -282,7 +327,7 @@
         try { onEvent(JSON.parse(message.data)); } catch (error) { console.error(error); }
       };
       busy("En cours…");
-    }).catch(function () { reset(); failure("Serveur injoignable."); });
+    }).catch(function () { if (mine === generation) { reset(); failure("Serveur injoignable."); } });
   }
 
   // ── Catégories : puces de filtre (mêmes classes que le portail), mémorisées dans l'adresse (#categorie=…) ──
