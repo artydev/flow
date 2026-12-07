@@ -92,3 +92,4 @@ csagent.pid
 drafts.json
 .env
 .env
+agent_memory/
