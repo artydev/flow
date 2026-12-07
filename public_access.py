@@ -94,19 +94,28 @@ class PublicAccess:
         return items
 
     # ── lancement ────────────────────────────────────────────────────────────
-    def _rate_limited(self, ip: str) -> bool:
+    def _wait_seconds(self, ip: str) -> float:
+        """Secondes à attendre avant le prochain lancement de cette adresse (0 : autorisé). La fenêtre est glissante :
+        la place se libère quand le plus ancien des lancements comptés a plus d'une heure."""
         now = self._clock()
         recent = self._starts[ip]
         while recent and now - recent[0] > WINDOW_SECONDS:
             recent.popleft()
-        return len(recent) >= self.per_hour
+        if len(recent) < self.per_hour:
+            return 0.0
+        return max(1.0, WINDOW_SECONDS - (now - recent[0]))
+
+    def _rate_limited(self, ip: str) -> bool:
+        return self._wait_seconds(ip) > 0
 
     def start(self, ip: str, filename: str) -> dict:
         if filename not in self.workflows:
             return {"ok": False, "error": "Ce workflow n'est pas public.", "status": 403}
         with self._lock:
-            if self._rate_limited(ip):
-                return {"ok": False, "error": "Trop de lancements : réessayez plus tard.", "status": 429}
+            wait = self._wait_seconds(ip)
+            if wait > 0:
+                return {"ok": False, "error": "Trop de lancements : réessayez " + _delay_text(wait) + ".",
+                        "status": 429}
             if self._active is not None or self.app._run_busy.is_set():
                 return {"ok": False, "error": "Un lancement est déjà en cours : réessayez dans un instant.",
                         "status": 409, "busy": True}        # busy : la page publique réessaie seule
@@ -242,6 +251,16 @@ class PublicAccess:
         if token == self._active:
             self.app.portal_stop()
             self._finish(token, {"type": "error", "message": "Délai dépassé : lancement arrêté."})
+
+
+def _delay_text(seconds: float) -> str:
+    """« dans moins d'une minute », « dans 1 minute », « dans 12 minutes », « dans 1 h 05 »."""
+    minutes = int(-(-seconds // 60))                # arrondi au-dessus : on n'annonce jamais trop tôt
+    if minutes <= 1:
+        return "dans moins d'une minute" if seconds < 60 else "dans 1 minute"
+    if minutes < 60:
+        return "dans " + str(minutes) + " minutes"
+    return "dans " + str(minutes // 60) + " h " + format(minutes % 60, "02d")
 
 
 def client_ip(headers, peer: str) -> str:

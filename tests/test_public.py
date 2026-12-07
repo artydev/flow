@@ -164,6 +164,25 @@ class PolicyTests(unittest.TestCase):
         now[0] += pa.WINDOW_SECONDS + 1
         self.assertTrue(public.start("1.1.1.1", "carte-lieu.yaml")["ok"])         # la fenêtre a expiré
 
+    def test_rate_limit_message_tells_how_long_to_wait(self):
+        now = [1000.0]
+        app, public = make_public(per_hour=2, clock=lambda: now[0])
+        for _ in range(2):
+            self.assertTrue(public.start("1.1.1.1", "carte-lieu.yaml")["ok"])
+            engine(public, app, {"type": "workflow_done"})
+        now[0] += 600                                  # 10 minutes plus tard : il reste 50 minutes
+        refused = public.start("1.1.1.1", "carte-lieu.yaml")
+        self.assertEqual(refused["status"], 429)
+        self.assertEqual(refused["error"], "Trop de lancements : réessayez dans 50 minutes.")
+        now[0] += 3000 - 30                            # à 30 s de la fin
+        self.assertEqual(public.start("1.1.1.1", "carte-lieu.yaml")["error"],
+                         "Trop de lancements : réessayez dans moins d'une minute.")
+
+    def test_delay_text(self):
+        for seconds, text in ((5, "dans moins d'une minute"), (60, "dans 1 minute"), (61, "dans 2 minutes"),
+                              (3000, "dans 50 minutes"), (3600, "dans 1 h 00"), (3900, "dans 1 h 05")):
+            self.assertEqual(pa._delay_text(seconds), text, seconds)
+
     def test_failed_start_releases_the_slot_and_is_not_counted(self):
         app, public = make_public(per_hour=1)
         app.fail_with = "Prérequis manquants"
