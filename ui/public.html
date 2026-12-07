@@ -71,7 +71,7 @@
 <div class="category-bar" id="category-bar" role="group" aria-label="Filtrer par catégorie" hidden></div>
 <div class="workflow-grid" id="list"></div>
 <div id="status" class="hint-text" role="status" aria-live="polite"></div>
-<footer class="pf-foot">Les cartes s'ouvrent dans un nouvel onglet. Vos dernières saisies sont gardées sur cet appareil uniquement. <a href="#" id="forget">Oublier mes saisies</a><div id="visits" class="pf-visits"></div></footer>
+<footer class="pf-foot">Les cartes s'ouvrent dans un nouvel onglet. Vos dernières saisies sont gardées sur cet appareil uniquement. <a href="#" id="forget">Oublier mes saisies</a><div id="limite" hidden></div><div id="visits" class="pf-visits"></div></footer>
 </div>
 
 <script>
@@ -450,6 +450,12 @@
 
   fetch("/api/public/workflows").then(function (r) { return r.json(); }).then(function (data) {
     var list = $("list");
+    var perHour = parseInt(data.per_hour, 10);       // plafond réglé par FLOWPORTAL_PUBLIC_PER_HOUR : le texte reste toujours juste
+    if (perHour > 0 && perHour < 100000) {
+      $("limite").textContent = "Pour que l'outil reste gratuit pour tous, il est limité à " + perHour +
+        (perHour > 1 ? " lancements" : " lancement") + " par heure et par personne.";
+      $("limite").hidden = false;
+    }
     var items = (data.workflows || []).concat([LOCAL_POSITION]);
     if (!items.length) {
       var empty = document.createElement("div");

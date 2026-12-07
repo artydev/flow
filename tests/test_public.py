@@ -142,6 +142,12 @@ class PolicyTests(unittest.TestCase):
         engine(public, app, {"type": "workflow_done"})
         self.assertTrue(public.start("2.2.2.2", "carte-lieu.yaml")["ok"])
 
+    def test_page_shows_the_usage_limit_from_the_server(self):
+        page = (ROOT / "ui" / "public.html").read_text(encoding="utf-8")
+        self.assertIn('id="limite"', page)
+        self.assertIn("il est limité à", page)
+        self.assertIn("data.per_hour", page)
+
     def test_page_retries_by_itself_when_busy(self):
         page = (ROOT / "ui" / "public.html").read_text(encoding="utf-8")
         self.assertIn("Un autre lancement est en cours, nouvelle tentative dans", page)
@@ -344,6 +350,8 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.client.get("/public.html").status_code, 200)
         r = self.client.get("/api/public/workflows")
         self.assertEqual([w["filename"] for w in r.json()["workflows"]], ["carte-lieu.yaml"])
+        self.assertIsInstance(r.json()["per_hour"], int)         # la page en tire la phrase sur les limites d'usage
+        self.assertGreaterEqual(r.json()["per_hour"], 1)
 
     def test_root_redirects_anonymous_to_public_page_and_admin_to_portal(self):
         anonymous = self.client.get("/", follow_redirects=False)

@@ -258,7 +258,7 @@ def _add_public_routes(api: FastAPI, public) -> None:
 
     @api.get("/api/public/workflows")
     def public_workflows():
-        return _json({"workflows": public.list_workflows()})
+        return _json({"workflows": public.list_workflows(), "per_hour": public.per_hour})
 
     @api.post("/api/public/run")
     async def public_run(request: Request):
