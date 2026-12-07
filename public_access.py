@@ -109,7 +109,7 @@ class PublicAccess:
                 return {"ok": False, "error": "Trop de lancements : réessayez plus tard.", "status": 429}
             if self._active is not None or self.app._run_busy.is_set():
                 return {"ok": False, "error": "Un lancement est déjà en cours : réessayez dans un instant.",
-                        "status": 409}
+                        "status": 409, "busy": True}        # busy : la page publique réessaie seule
             token = secrets.token_urlsafe(16)
             self._active = token                    # avant le lancement : on voit aussi ses premiers événements
             result = self.app.portal_run(filename)

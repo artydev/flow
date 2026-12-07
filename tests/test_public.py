@@ -138,8 +138,14 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(first["ok"])
         second = public.start("2.2.2.2", "carte-lieu.yaml")
         self.assertEqual((second["ok"], second["status"]), (False, 409))
+        self.assertTrue(second.get("busy"))         # la page publique réessaie seule quand le service est occupé
         engine(public, app, {"type": "workflow_done"})
         self.assertTrue(public.start("2.2.2.2", "carte-lieu.yaml")["ok"])
+
+    def test_page_retries_by_itself_when_busy(self):
+        page = (ROOT / "ui" / "public.html").read_text(encoding="utf-8")
+        self.assertIn("Un autre lancement est en cours, nouvelle tentative dans", page)
+        self.assertIn("data.busy", page)
 
     def test_busy_when_an_admin_run_is_active(self):
         app, public = make_public()
