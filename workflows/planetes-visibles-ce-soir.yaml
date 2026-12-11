@@ -1,0 +1,514 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Planètes visibles ce soir"
+category: Outils du quotidien
+description: >-
+  Quelles planètes voir cette nuit, où et à quelle heure. Une carte du ciel avec un curseur d'heure (le nord en haut,
+  l'est à gauche) montre Mercure, Vénus, Mars, Jupiter, Saturne, Uranus, Neptune et la Lune ; la liste indique pour chacune
+  si elle est visible, de quelle heure à quelle heure, sa hauteur maximale et sa direction (sud-est, ouest…), sa luminosité
+  (magnitude), sa distance à la Terre, son lever et son coucher, et si elle passe près de la Lune. Lieu au choix (20 villes,
+  votre position ou des coordonnées) et date au choix. Un mode « vision de nuit » passe l'écran en tons chauds (rouge, orange, ambre) pour ne pas
+  éblouir. Tout est calculé dans la page, sans réseau ni service externe : aucun correctif serveur n'est nécessaire et la
+  page publique fonctionne. Sur la page publique, le bouton « Utiliser ma position » peut être refusé par le navigateur :
+  choisissez alors une ville. Les positions sont celles d'un modèle simplifié, proches d'un logiciel d'éphémérides à
+  quelques centièmes de degré ; la météo et le relief ne sont pas pris en compte.
+
+steps:
+
+  - id: modele
+    type: file_write
+    description: "Écriture de la page"
+    path: output/{{run_id}}/ciel.html
+    content: |
+      <!DOCTYPE html>
+      <html lang="fr">
+      <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Planètes visibles ce soir</title>
+      <style>
+        :root { color-scheme: dark; --fond:#0b1020; --pan:#131b30; --pan2:#1b2744; --bord:#2a3858; --txt:#e8edf7; --doux:#a3b3d1; --acc:#f5b95b; --ok:#7be0a0; --moy:#f5b95b; --dur:#9db1ff; --non:#8b97b0; --ciel:#070b18; --focus:#ffd37a; --btn:#f5b95b; --btn-txt:#1a1204; --g1:#0a1230; --g2:#070b18; --g3:#121a36; }
+        body.rouge { --fond:#0d0403; --pan:#190807; --pan2:#240c0a; --bord:#4d1d17; --txt:#ffb48a; --doux:#d98068; --acc:#ffa24a; --ok:#ffc266; --moy:#ff9a52; --dur:#e8708a; --non:#94483f; --ciel:#060202; --focus:#ffc07a; --btn:#ffa24a; --btn-txt:#1a0a02; --g1:#2a0e0a; --g2:#130504; --g3:#301210; }
+        body.rouge h1, body.rouge h2 { color:#ffc890; }
+        * { box-sizing:border-box; }
+        body { margin:0; background:var(--fond); color:var(--txt); font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; padding:18px 14px 44px; }
+        [hidden] { display:none !important; }
+        main { max-width:38rem; margin:0 auto; }
+        h1 { font-size:1.7rem; line-height:1.2; margin:0 0 4px; letter-spacing:.01em; }
+        h2 { font-size:1.12rem; margin:0 0 10px; } h3 { font-size:1.08rem; margin:0; }
+        .sous { color:var(--doux); margin:0 0 16px; }
+        .carte { background:var(--pan); border:1px solid var(--bord); border-radius:14px; padding:16px; margin:0 0 14px; }
+        .ligne { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; margin:0 0 10px; }
+        .ligne:last-child { margin-bottom:0; }
+        label { display:flex; flex-direction:column; gap:4px; font-weight:600; font-size:.95rem; }
+        select, input[type=date], input[type=number] { font:inherit; padding:9px 10px; border-radius:10px; border:2px solid var(--bord); background:var(--fond); color:var(--txt); min-height:44px; }
+        input[type=number] { width:8.5rem; }
+        button { font:inherit; font-weight:700; border-radius:12px; padding:10px 16px; cursor:pointer; border:2px solid var(--btn); background:transparent; color:var(--btn); min-height:44px; }
+        button.plein { background:var(--btn); color:var(--btn-txt); }
+        button[aria-pressed=true] { background:var(--btn); color:var(--btn-txt); }
+        .note { color:var(--doux); font-size:.9rem; margin:0; }
+        .msg { color:var(--acc); font-weight:600; margin:6px 0 0; min-height:1.4em; }
+        ul.simple { list-style:none; margin:0; padding:0; } ul.simple li { display:flex; justify-content:space-between; gap:12px; padding:6px 0; border-top:1px solid var(--bord); } ul.simple li:first-child { border-top:0; }
+        ul.simple b { font-variant-numeric:tabular-nums; font-weight:700; text-align:right; }
+        .dome { display:block; width:100%; max-width:30rem; height:auto; margin:0 auto; }
+        .dome .fond { fill:url(#degrade); stroke:var(--bord); stroke-width:1.5; }
+        .dome .anneau { fill:none; stroke:var(--bord); stroke-width:1; stroke-dasharray:2 4; }
+        .dome .axe { stroke:var(--bord); stroke-width:1; }
+        .dome text { fill:var(--txt); font:600 11px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; paint-order:stroke; stroke:var(--ciel); stroke-width:3px; stroke-linejoin:round; }
+        .dome text.pt { fill:var(--doux); font-size:12px; stroke:none; }
+        .lune-nuit { fill:#2b3350; stroke:#6c789b; stroke-width:.8; } .lune-claire { fill:#f1efe3; }
+        body.rouge .lune-nuit { fill:#3a1410; stroke:#a8503a; } body.rouge .lune-claire { fill:#ffd9a8; }
+        .curseur { display:flex; align-items:center; gap:12px; margin-top:10px; }
+        .curseur input[type=range] { flex:1; min-width:0; height:44px; accent-color:var(--btn); }
+        .heure { font-size:1.35rem; font-weight:800; font-variant-numeric:tabular-nums; min-width:3.6rem; text-align:right; }
+        ol.pl { list-style:none; margin:0; padding:0; }
+        .p { display:grid; grid-template-columns:2.2rem 1fr; gap:4px 12px; padding:14px 0; border-top:1px solid var(--bord); }
+        .p:first-child { border-top:0; padding-top:0; }
+        .puce { width:1.5rem; height:1.5rem; border-radius:50%; margin:.2rem 0 0 .35rem; box-shadow:0 0 12px 1px currentColor; }
+        .tete { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; }
+        .badge { font-size:.82rem; font-weight:800; padding:2px 10px; border-radius:99px; border:1.5px solid currentColor; }
+        .b-ok { color:var(--ok); } .b-moy { color:var(--moy); } .b-dur { color:var(--dur); } .b-non { color:var(--non); }
+        .p p { margin:3px 0 0; } .p .d { color:var(--doux); font-size:.93rem; }
+        .p.non h3, .p.non p { color:var(--non); }
+        .p button { margin-top:8px; padding:7px 14px; min-height:40px; font-size:.95rem; }
+        .lune-ligne { display:flex; gap:14px; align-items:center; }
+        :focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+        @media (max-width:26rem) { h1 { font-size:1.5rem; } .p { grid-template-columns:1.8rem 1fr; } }
+      </style>
+      </head>
+      <body>
+      <main>
+        <h1>Planètes visibles ce soir</h1>
+        <p class="sous" id="sous">Où les voir, à quelle heure, et avec quelle luminosité.</p>
+
+        <section class="carte" aria-label="Lieu et date">
+          <div class="ligne">
+            <label>Lieu <select id="lieu"></select></label>
+            <label>Nuit du <input type="date" id="jour"></label>
+          </div>
+          <div class="ligne" id="coord" hidden>
+            <label>Latitude (°) <input type="number" id="lat" step="0.0001" min="-90" max="90" inputmode="decimal"></label>
+            <label>Longitude (°) <input type="number" id="lon" step="0.0001" min="-180" max="180" inputmode="decimal"></label>
+            <button type="button" id="appliquer" class="plein">Appliquer</button>
+          </div>
+          <div class="ligne">
+            <button type="button" id="gps">Utiliser ma position</button>
+            <button type="button" id="rouge" aria-pressed="false">Vision de nuit</button>
+          </div>
+          <p class="msg" id="msg" role="status"></p>
+        </section>
+
+        <section class="carte" aria-labelledby="h-nuit">
+          <h2 id="h-nuit">Nuit</h2>
+          <ul class="simple" id="soleil"></ul>
+        </section>
+
+        <section class="carte" aria-labelledby="h-carte">
+          <h2 id="h-carte">Carte du ciel</h2>
+          <div id="carte"></div>
+          <div class="curseur">
+            <input type="range" id="curseur" min="0" max="1" step="1" value="0" aria-label="Heure de la nuit">
+            <output class="heure" id="heure" for="curseur"></output>
+          </div>
+          <div class="ligne" style="margin-top:8px"><button type="button" id="maintenant" hidden>Maintenant</button></div>
+          <p class="note" id="bas"></p>
+          <p class="note">Ciel vu en regardant vers le haut : le nord est en haut de la carte, l'est à gauche. Le centre est juste au-dessus de votre tête, le bord est l'horizon.</p>
+        </section>
+
+        <section class="carte" aria-labelledby="h-pl">
+          <h2 id="h-pl">Les planètes</h2>
+          <ol class="pl" id="planetes"></ol>
+        </section>
+
+        <section class="carte" aria-labelledby="h-lune">
+          <h2 id="h-lune">La Lune</h2>
+          <div class="lune-ligne"><div id="lune-icone" aria-hidden="true"></div><div id="lune-texte"></div></div>
+        </section>
+
+        <p class="note" id="pied"></p>
+      </main>
+      <script>
+      (function () {
+        "use strict";
+        // ---- astronomie : éléments orbitaux simplifiés (précision de l'ordre de la minute d'arc) -----------------------------------
+        var RAD = Math.PI / 180;
+        function rev(x) { x = x % 360; return x < 0 ? x + 360 : x; }
+        function sind(x) { return Math.sin(x * RAD); }
+        function cosd(x) { return Math.cos(x * RAD); }
+        function jd(date) { return date.getTime() / 86400000 + 2440587.5; }
+        var ELEM = {   // [valeur, variation par jour] ; jour 0 = 31 décembre 1999 à 0 h UT
+          soleil:  { w: [282.9404, 4.70935e-5], a: [1, 0], e: [0.016709, -1.151e-9], M: [356.0470, 0.9856002585] },
+          lune:    { N: [125.1228, -0.0529538083], i: [5.1454, 0], w: [318.0634, 0.1643573223], a: [60.2666, 0], e: [0.0549, 0], M: [115.3654, 13.0649929509] },
+          mercure: { N: [48.3313, 3.24587e-5], i: [7.0047, 5.00e-8], w: [29.1241, 1.01444e-5], a: [0.387098, 0], e: [0.205635, 5.59e-10], M: [168.6562, 4.0923344368] },
+          venus:   { N: [76.6799, 2.46590e-5], i: [3.3946, 2.75e-8], w: [54.8910, 1.38374e-5], a: [0.723330, 0], e: [0.006773, -1.302e-9], M: [48.0052, 1.6021302244] },
+          mars:    { N: [49.5574, 2.11081e-5], i: [1.8497, -1.78e-8], w: [286.5016, 2.92961e-5], a: [1.523688, 0], e: [0.093405, 2.516e-9], M: [18.6021, 0.5240207766] },
+          jupiter: { N: [100.4542, 2.76854e-5], i: [1.3030, -1.557e-7], w: [273.8777, 1.64505e-5], a: [5.20256, 0], e: [0.048498, 4.469e-9], M: [19.8950, 0.0830853001] },
+          saturne: { N: [113.6634, 2.38980e-5], i: [2.4886, -1.081e-7], w: [339.3939, 2.97661e-5], a: [9.55475, 0], e: [0.055546, -9.499e-9], M: [316.9670, 0.0334442282] },
+          uranus:  { N: [74.0005, 1.3978e-5], i: [0.7733, 1.9e-8], w: [96.6612, 3.0565e-5], a: [19.18171, -1.55e-8], e: [0.047318, 7.45e-9], M: [142.5905, 0.011725806] },
+          neptune: { N: [131.7806, 3.0173e-5], i: [1.7700, -2.55e-7], w: [272.8461, -6.027e-6], a: [30.05826, 3.313e-8], e: [0.008606, 2.15e-9], M: [260.2471, 0.005995147] }
+        };
+        function elem(nom, d) {
+          var o = ELEM[nom], r = {};
+          Object.keys(o).forEach(function (k) { r[k] = o[k][0] + o[k][1] * d; });
+          return r;
+        }
+        function kepler(M, e) {                       // anomalie excentrique (degrés)
+          var E = M + (e / RAD) * sind(M) * (1 + e * cosd(M)), i, d;
+          for (i = 0; i < 12; i++) { d = (E - (e / RAD) * sind(E) - M) / (1 - e * cosd(E)); E -= d; if (Math.abs(d) < 1e-9) break; }
+          return E;
+        }
+        function orbite(o) {                          // r, anomalie vraie v
+          var E = kepler(rev(o.M), o.e), xv = o.a * (cosd(E) - o.e), yv = o.a * Math.sqrt(1 - o.e * o.e) * sind(E);
+          return { r: Math.sqrt(xv * xv + yv * yv), v: Math.atan2(yv, xv) / RAD };
+        }
+        function helio(o) {                           // position écliptique héliocentrique (ou géocentrique pour la Lune)
+          var q = orbite(o), vw = q.v + o.w;
+          return { x: q.r * (cosd(o.N) * cosd(vw) - sind(o.N) * sind(vw) * cosd(o.i)),
+                   y: q.r * (sind(o.N) * cosd(vw) + cosd(o.N) * sind(vw) * cosd(o.i)),
+                   z: q.r * sind(vw) * sind(o.i), r: q.r };
+        }
+        function soleilEcl(d) {
+          var o = elem("soleil", d), q = orbite(o), lon = rev(q.v + o.w);
+          return { lon: lon, r: q.r, x: q.r * cosd(lon), y: q.r * sind(lon) };
+        }
+        function versEquatorial(x, y, z, d) {
+          var ecl = 23.4393 - 3.563e-7 * d, ye = y * cosd(ecl) - z * sind(ecl), ze = y * sind(ecl) + z * cosd(ecl);
+          return { ra: rev(Math.atan2(ye, x) / RAD), dec: Math.atan2(ze, Math.sqrt(x * x + ye * ye)) / RAD, dist: Math.sqrt(x * x + ye * ye + ze * ze) };
+        }
+        function lonLat(h, dl, db) {                  // applique des corrections de longitude/latitude (degrés)
+          var lon = Math.atan2(h.y, h.x) / RAD + dl, lat = Math.atan2(h.z, Math.sqrt(h.x * h.x + h.y * h.y)) / RAD + db;
+          return { x: h.r * cosd(lat) * cosd(lon), y: h.r * cosd(lat) * sind(lon), z: h.r * sind(lat), r: h.r };
+        }
+        var PLANETES = ["mercure", "venus", "mars", "jupiter", "saturne", "uranus", "neptune"];
+        function planeteGeo(nom, d, sol) {            // coordonnées équatoriales géocentriques + éclairement
+          var h = helio(elem(nom, d)), Mj = elem("jupiter", d).M, Ms = elem("saturne", d).M, Mu = elem("uranus", d).M, dl = 0, db = 0;
+          if (nom === "jupiter") dl = -0.332 * sind(2 * Mj - 5 * Ms - 67.6) - 0.056 * sind(2 * Mj - 2 * Ms + 21) + 0.042 * sind(3 * Mj - 5 * Ms + 21) - 0.036 * sind(Mj - 2 * Ms) + 0.022 * cosd(Mj - Ms) + 0.023 * sind(2 * Mj - 3 * Ms + 52) - 0.016 * sind(Mj - 5 * Ms - 69);
+          if (nom === "saturne") { dl = 0.812 * sind(2 * Mj - 5 * Ms - 67.6) - 0.229 * cosd(2 * Mj - 4 * Ms - 2) + 0.119 * sind(Mj - 2 * Ms - 3) + 0.046 * sind(2 * Mj - 6 * Ms - 69) + 0.014 * sind(Mj - 3 * Ms + 32); db = -0.020 * cosd(2 * Mj - 4 * Ms - 2) + 0.018 * sind(2 * Mj - 6 * Ms - 49); }
+          if (nom === "uranus") dl = 0.040 * sind(Ms - 2 * Mu + 6) + 0.035 * sind(Ms - 3 * Mu + 33) - 0.015 * sind(Mj - Mu + 20);
+          if (dl || db) h = lonLat(h, dl, db);
+          var gx = h.x + sol.x, gy = h.y + sol.y, gz = h.z, R = Math.sqrt(gx * gx + gy * gy + gz * gz), r = h.r, rs = sol.r;
+          var elong = Math.acos((R * R + rs * rs - r * r) / (2 * R * rs)) / RAD, fv = Math.acos(Math.max(-1, Math.min(1, (r * r + R * R - rs * rs) / (2 * r * R)))) / RAD;
+          var eq = versEquatorial(gx, gy, gz, d), mag, lg = 5 * Math.log(r * R) / Math.LN10;
+          if (nom === "mercure") mag = -0.42 + lg + 0.0380 * fv - 0.000273 * fv * fv + 0.000002 * fv * fv * fv;
+          else if (nom === "venus") mag = -4.40 + lg + 0.0009 * fv + 0.000239 * fv * fv - 0.00000065 * fv * fv * fv;
+          else if (nom === "mars") mag = -1.52 + lg + 0.016 * fv;
+          else if (nom === "jupiter") mag = -9.40 + lg + 0.005 * fv;
+          else if (nom === "saturne") {
+            var lon = Math.atan2(gy, gx) / RAD, lat = Math.atan2(gz, Math.sqrt(gx * gx + gy * gy)) / RAD, ir = 28.06, Nr = 169.51 + 3.82e-5 * d;
+            var B = Math.asin(sind(lat) * cosd(ir) - cosd(lat) * sind(ir) * sind(lon - Nr)) / RAD;
+            mag = -8.88 + lg - 2.60 * Math.abs(sind(B)) + 1.25 * sind(B) * sind(B);
+          } else if (nom === "uranus") mag = -7.19 + lg;
+          else mag = -6.87 + lg;
+          return { ra: eq.ra, dec: eq.dec, dist: R, elong: elong, mag: mag, eclon: rev(Math.atan2(gy, gx) / RAD) };
+        }
+        function luneGeo(d, sol) {
+          var o = elem("lune", d), h = helio(o), Ms = sol.M, Mm = rev(o.M), Lm = rev(o.N + o.w + o.M), Ls = rev(elem("soleil", d).w + elem("soleil", d).M), D = Lm - Ls, F = Lm - o.N;
+          var dlon = -1.274 * sind(Mm - 2 * D) + 0.658 * sind(2 * D) - 0.186 * sind(Ms) - 0.059 * sind(2 * Mm - 2 * D) - 0.057 * sind(Mm - 2 * D + Ms) + 0.053 * sind(Mm + 2 * D) + 0.046 * sind(2 * D - Ms) + 0.041 * sind(Mm - Ms) - 0.035 * sind(D) - 0.031 * sind(Mm + Ms) - 0.015 * sind(2 * F - 2 * D) + 0.011 * sind(Mm - 4 * D);
+          var dlat = -0.173 * sind(F - 2 * D) - 0.055 * sind(Mm - F - 2 * D) - 0.046 * sind(Mm + F - 2 * D) + 0.033 * sind(F + 2 * D) + 0.017 * sind(2 * Mm + F);
+          var dr = -0.58 * cosd(Mm - 2 * D) - 0.46 * cosd(2 * D);
+          h = lonLat(h, dlon, dlat); var r = h.r + dr, k = r / h.r;
+          var eq = versEquatorial(h.x * k, h.y * k, h.z * k, d), lon = rev(Math.atan2(h.y, h.x) / RAD);
+          return { ra: eq.ra, dec: eq.dec, dist: r, lon: lon };            // dist en rayons terrestres
+        }
+        function ciel(date, lat, lon) {
+          var d = jd(date) - 2451543.5, sol = soleilEcl(d), os = elem("soleil", d); sol.M = os.M;
+          var gmst = rev(280.46061837 + 360.98564736629 * (jd(date) - 2451545.0)), res = {};
+          function horizon(eq, parallaxe) {
+            var H = rev(gmst + lon - eq.ra), s = sind(lat) * sind(eq.dec) + cosd(lat) * cosd(eq.dec) * cosd(H), alt = Math.asin(s) / RAD;
+            var az = rev(Math.atan2(-cosd(eq.dec) * sind(H), sind(eq.dec) * cosd(lat) - cosd(eq.dec) * cosd(H) * sind(lat)) / RAD);
+            if (parallaxe) alt -= (Math.asin(1 / parallaxe) / RAD) * cosd(alt);
+            return { alt: alt, az: az };
+          }
+          var seq = versEquatorial(sol.x, sol.y, 0, d);                    // direction du Soleil vue de la Terre
+          res.soleil = horizon({ ra: seq.ra, dec: seq.dec });
+          res.soleil.lon = sol.lon;
+          var lu = luneGeo(d, sol), hz = horizon(lu, lu.dist);
+          var ang = rev(lu.lon - res.soleil.lon);
+          res.lune = { alt: hz.alt, az: hz.az, ra: lu.ra, dec: lu.dec, dist: lu.dist * 6378.137, angle: ang, eclairement: (1 - cosd(ang)) / 2 };
+          PLANETES.forEach(function (n) { var p = planeteGeo(n, d, sol), h = horizon(p); res[n] = { alt: h.alt, az: h.az, ra: p.ra, dec: p.dec, dist: p.dist, elong: p.elong, mag: p.mag, soir: rev(p.eclon - sol.lon) < 180 }; });
+          return res;
+        }
+        function refraction(alt) { return alt < -1 ? 0 : 1.02 / Math.tan((alt + 10.3 / (alt + 5.11)) * RAD) / 60; }
+
+
+        // ---- page -----------------------------------------------------------------------------------------------------------------
+        var $ = function (id) { return document.getElementById(id); };
+        function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+        function sv(tag, attrs) { var e = document.createElementNS("http://www.w3.org/2000/svg", tag), k; for (k in attrs) e.setAttribute(k, attrs[k]); return e; }
+        var stock = {
+          lire: function (k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } },
+          ecrire: function (k, v) { try { window.localStorage.setItem(k, v); } catch (e) { /* stockage indisponible : on continue sans */ } }
+        };
+        var NOMS = { mercure: "Mercure", venus: "Vénus", mars: "Mars", jupiter: "Jupiter", saturne: "Saturne", uranus: "Uranus", neptune: "Neptune" };
+        var COUL_N = { mercure: "#c9866a", venus: "#ffc266", mars: "#ff4d3a", jupiter: "#f09a52", saturne: "#ffd08a", uranus: "#e8708a", neptune: "#b8405a" };
+        function coul(n) { return document.body.classList.contains("rouge") ? COUL_N[n] : COUL[n]; }
+        var COUL = { mercure: "#c9c2b4", venus: "#fff0b8", mars: "#ff7b57", jupiter: "#f3d3a4", saturne: "#e8d38e", uranus: "#8fe6ea", neptune: "#7f9dff" };
+        var POINTS = ["nord", "nord-est", "est", "sud-est", "sud", "sud-ouest", "ouest", "nord-ouest"];
+        var VILLES = [["Paris", 48.8566, 2.3522], ["Lyon", 45.764, 4.8357], ["Marseille", 43.2965, 5.3698], ["Toulouse", 43.6047, 1.4442], ["Bordeaux", 44.8378, -0.5792],
+          ["Nantes", 47.2184, -1.5536], ["Rennes", 48.1173, -1.6778], ["Lille", 50.6292, 3.0573], ["Strasbourg", 48.5734, 7.7521], ["Nice", 43.7102, 7.262],
+          ["Bruxelles", 50.8503, 4.3517], ["Genève", 46.2044, 6.1432], ["Montréal", 45.5017, -73.5673], ["Casablanca", 33.5731, -7.5898], ["Alger", 36.7538, 3.0588],
+          ["Dakar", 14.7167, -17.4677], ["Fort-de-France", 14.6161, -61.0588], ["Saint-Denis (La Réunion)", -20.8789, 55.4481], ["Nouméa", -22.2758, 166.458], ["Papeete", -17.5516, -149.5585]];
+        var PAS = 300000, N = 288;                    // un point toutes les 5 minutes, de midi à midi
+        var etat = { nom: "Paris", lat: 48.8566, lon: 2.3522, jour: "", i0: 0, i1: N, i: 0 }, T = [], S = [], analyses = {}, lieuxPerso = null;
+
+        function dir(az) { return POINTS[Math.round(az / 45) % 8]; }
+        function hhmm(t) { return new Date(t).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }); }
+        function nb(x, n) { return x.toLocaleString("fr-FR", { minimumFractionDigits: n, maximumFractionDigits: n }).replace("-", "−"); }
+        function jourTexte(d) { return d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }); }
+        function dateIso(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+        function jourParDefaut() { var n = new Date(); if (n.getHours() < 5) n = new Date(n.getTime() - 86400000); return dateIso(n); }
+        function debutFenetre() { var p = etat.jour.split("-"); return new Date(+p[0], +p[1] - 1, +p[2], 12, 0, 0).getTime(); }
+        function sepHoriz(a, b) { var c = sind(a.alt) * sind(b.alt) + cosd(a.alt) * cosd(b.alt) * cosd(a.az - b.az); return Math.acos(Math.max(-1, Math.min(1, c))) / RAD; }
+        function optique(mag) { return mag <= 3 ? "à l'œil nu" : mag <= 5.8 ? "œil nu sous un ciel très noir, sinon jumelles" : "jumelles ou télescope"; }
+        function seuilSoleil(mag) { return mag < -1.5 ? -4 : mag < 1.5 ? -8 : -12; }   // plus l'astre est faible, plus le ciel doit être sombre
+
+        function croisements(nom, seuil) {
+          var haut = [], bas = [], i, a, b;
+          for (i = 1; i < T.length; i++) {
+            a = S[i - 1][nom].alt - seuil; b = S[i][nom].alt - seuil;
+            if (a < 0 && b >= 0) haut.push(T[i - 1] + (-a) / (b - a) * PAS); else if (a >= 0 && b < 0) bas.push(T[i - 1] + a / (a - b) * PAS);
+          }
+          return { haut: haut, bas: bas };
+        }
+
+        function calculer() {
+          var d0 = debutFenetre(), i;
+          T = []; S = [];
+          for (i = 0; i <= N; i++) { T.push(d0 + i * PAS); S.push(ciel(new Date(T[i]), etat.lat, etat.lon)); }
+          var cs = croisements("soleil", -0.833), c12 = croisements("soleil", -12), c6 = croisements("soleil", -6);
+          etat.coucher = cs.bas[0]; etat.lever = cs.haut[0]; etat.sombreDe = c12.bas[0]; etat.sombreA = c12.haut[0];
+          var sombres = [];
+          for (i = 0; i <= N; i++) if (S[i].soleil.alt <= -0.833) sombres.push(i);
+          etat.nuitNoire = !!sombres.length;
+          etat.i0 = sombres.length ? sombres[0] : 0; etat.i1 = sombres.length ? sombres[sombres.length - 1] : N;
+          etat.crepuscule = c6.bas[0];
+          analyses = {}; PLANETES.forEach(function (n) { analyses[n] = analyser(n); });
+        }
+
+        function analyser(nom) {
+          var run = null, best = null, i, s, alt, vis, courant = null, runs = [], maxNuit = -90, iMaxNuit = -1;
+          for (i = 0; i <= N; i++) {
+            s = S[i][nom]; alt = s.alt + refraction(s.alt);
+            if (S[i].soleil.alt <= -6 && alt > maxNuit) { maxNuit = alt; iMaxNuit = i; }
+            vis = alt >= 5 && S[i].soleil.alt <= seuilSoleil(s.mag);
+            if (vis) { if (!courant) { courant = { a: i, b: i }; runs.push(courant); } else courant.b = i; if (!best || alt > best.alt) best = { i: i, alt: alt }; } else courant = null;
+          }
+          runs.sort(function (x, y) { return (y.b - y.a) - (x.b - x.a); }); run = runs[0] || null;
+          var hz = croisements(nom, -0.567), res = { lever: hz.haut[0], coucher: hz.bas[0], run: run, best: best };
+          if (!best) {
+            var ref = S[iMaxNuit >= 0 ? iMaxNuit : Math.round(N / 2)][nom];
+            res.raison = ref.elong < 15 ? "Trop près du Soleil pour être vue." : iMaxNuit < 0 ? "Pas de vraie nuit à cette date : le ciel reste trop clair." : maxNuit < 5 ? "Reste sous l'horizon, ou trop bas, pendant la nuit." : "Trop faible pour le ciel encore clair à ces heures.";
+            res.statut = "non"; res.rang = 3; res.titre = "Pas visible";
+          } else {
+            var m = S[best.i][nom].mag;
+            if (m > 5.8) { res.statut = "dur"; res.rang = 2; res.titre = "Jumelles ou télescope"; }
+            else if (m > 3) { res.statut = "dur"; res.rang = 2; res.titre = "Ciel très noir requis"; }
+            else if (best.alt >= 25) { res.statut = "ok"; res.rang = 0; res.titre = "Très bien visible"; }
+            else if (best.alt >= 12) { res.statut = "ok"; res.rang = 1; res.titre = "Visible"; }
+            else { res.statut = "moy"; res.rang = 1; res.titre = "Bas sur l'horizon"; }
+          }
+          return res;
+        }
+
+        // ---- affichage -------------------------------------------------------------------------------------------------------------
+        function phaseNom(a) {
+          if (a < 12 || a > 348) return "Nouvelle Lune"; if (a < 78) return "Premier croissant"; if (a < 102) return "Premier quartier"; if (a < 168) return "Lune gibbeuse croissante";
+          if (a <= 192) return "Pleine Lune"; if (a < 258) return "Lune gibbeuse décroissante"; if (a <= 282) return "Dernier quartier"; return "Dernier croissant";
+        }
+        function dessinLune(g, cx, cy, R, ang) {
+          g.appendChild(sv("circle", { cx: cx, cy: cy, r: R, "class": "lune-nuit" }));
+          if (Math.min(ang, 360 - ang) < 4) return;
+          var c = cosd(ang), croissant = ang < 180, rx = Math.abs(c) * R, s1 = croissant ? 1 : 0, s2 = croissant ? (c > 0 ? 0 : 1) : (c > 0 ? 1 : 0);
+          g.appendChild(sv("path", { d: "M " + cx + " " + (cy - R) + " A " + R + " " + R + " 0 0 " + s1 + " " + cx + " " + (cy + R) + " A " + rx + " " + R + " 0 0 " + s2 + " " + cx + " " + (cy - R) + " Z", "class": "lune-claire" }));
+        }
+        function miroirSud(g, cx) { if (etat.lat < 0) g.setAttribute("transform", "translate(" + (2 * cx) + ",0) scale(-1,1)"); }
+
+        function rendreNuit() {
+          var d0 = new Date(debutFenetre()), d1 = new Date(debutFenetre() + 86400000), ul = $("soleil");
+          ul.textContent = "";
+          $("h-nuit").textContent = "Nuit du " + jourTexte(d0) + " au " + jourTexte(d1);
+          function ligne(a, b) { var li = el("li"); li.appendChild(el("span", null, a)); li.appendChild(el("b", null, b)); ul.appendChild(li); }
+          if (!etat.coucher && !etat.lever) ligne("Soleil", S[0].soleil.alt > 0 ? "ne se couche pas" : "ne se lève pas");
+          else ligne("Soleil couché", etat.coucher ? hhmm(etat.coucher) + (etat.lever ? " → " + hhmm(etat.lever) : "") : "avant midi, jusqu'à " + hhmm(etat.lever));
+          if (etat.sombreDe && etat.sombreA) ligne("Ciel bien sombre", hhmm(etat.sombreDe) + " → " + hhmm(etat.sombreA));
+          else if (etat.coucher || etat.lever) ligne("Ciel bien sombre", "jamais complètement à cette date");
+          var decal = -new Date(debutFenetre()).getTimezoneOffset() / 60 - etat.lon / 15;
+          if (Math.abs(decal) > 3) { var li = el("li"); li.appendChild(el("span", "note", "Ce lieu est dans un autre fuseau horaire : les heures affichées sont celles de votre appareil, pas l'heure locale du lieu.")); ul.appendChild(li); }
+        }
+
+        function posTexte(s) { return Math.round(s.alt) + "° de hauteur, vers le " + dir(s.az); }
+
+        function rendrePlanetes() {
+          var ol = $("planetes"), noms = PLANETES.slice(), lune = S[etat.i].lune;
+          ol.textContent = "";
+          noms.sort(function (a, b) { var x = analyses[a], y = analyses[b]; return x.rang - y.rang || S[x.best ? x.best.i : Math.round(N / 2)][a].mag - S[y.best ? y.best.i : Math.round(N / 2)][b].mag; });
+          noms.forEach(function (n) {
+            var a = analyses[n], li = el("li", "p " + a.statut), pu = el("span", "puce"), c = el("div"), t = el("div", "tete"), idx = a.best ? a.best.i : Math.round(N / 2), s = S[idx][n];
+            pu.style.background = coul(n); pu.style.color = coul(n); if (a.statut === "non") pu.style.opacity = ".35";
+            t.appendChild(el("h3", null, NOMS[n])); t.appendChild(el("span", "badge b-" + a.statut, a.titre)); c.appendChild(t);
+            if (a.best) {
+              var soirMatin = (n === "mercure" || n === "venus") ? (s.soir ? " · étoile du soir" : " · étoile du matin") : "";
+              c.appendChild(el("p", null, "Visible de " + hhmm(T[a.run.a]) + " à " + hhmm(T[a.run.b]) + soirMatin));
+              c.appendChild(el("p", null, "Au plus haut à " + hhmm(T[a.best.i]) + " : " + posTexte(s)));
+            } else c.appendChild(el("p", null, a.raison));
+            var d = ["magnitude " + nb(s.mag, 1), nb(s.dist * 149.5979, 0) + " millions de km (" + nb(s.dist * 8.317, 1) + " min-lumière)", optique(s.mag)];
+            c.appendChild(el("p", "d", d.join(" · ")));
+            var e = [];
+            if (a.lever) e.push("se lève à " + hhmm(a.lever)); if (a.coucher) e.push("se couche à " + hhmm(a.coucher));
+            if (a.best) { var L = S[idx].lune, sp = sepHoriz(s, L); if (L.alt > 0 && sp < 15) e.push("à " + nb(sp, 0) + "° de la Lune"); }
+            if (e.length) c.appendChild(el("p", "d", e.join(" · ").replace(/^./, function (x) { return x.toUpperCase(); })));
+            if (a.best) { var bt = el("button", null, "Voir sur la carte à " + hhmm(T[a.best.i])); bt.type = "button"; bt.addEventListener("click", function () { allerA(a.best.i); $("h-carte").scrollIntoView({ block: "start" }); }); c.appendChild(bt); }
+            li.appendChild(pu); li.appendChild(c); ol.appendChild(li);
+          });
+        }
+
+        function rendreLune() {
+          var m = S[Math.min(N, Math.round(N / 2))].lune, mer = S[Math.round(N / 2)].lune, g, zone = $("lune-icone"), tx = $("lune-texte"), cz = croisements("lune", -0.833), pct = Math.round(mer.eclairement * 100);
+          var svgL = sv("svg", { viewBox: "0 0 60 60", width: "60", height: "60", role: "img", "aria-label": phaseNom(mer.angle) });
+          g = sv("g", {}); dessinLune(g, 30, 30, 26, mer.angle); miroirSud(g, 30); svgL.appendChild(g); zone.textContent = ""; zone.appendChild(svgL);
+          tx.textContent = "";
+          tx.appendChild(el("p", null, phaseNom(mer.angle) + " · " + pct + " % éclairée"));
+          var e = []; if (cz.haut[0]) e.push("se lève à " + hhmm(cz.haut[0])); if (cz.bas[0]) e.push("se couche à " + hhmm(cz.bas[0]));
+          if (e.length) tx.appendChild(el("p", "d", "Elle " + e.join(" et ") + "."));
+          var gene = false, i; for (i = etat.i0; i <= etat.i1; i++) if (S[i].lune.alt > 5 && S[i].soleil.alt <= -12) gene = true;
+          tx.appendChild(el("p", "note", gene && pct >= 40 ? "Elle éclaire le ciel pendant la nuit : les planètes faibles (Uranus, Neptune) deviennent difficiles à repérer." : gene ? "Peu lumineuse : elle gêne peu l'observation." : "Elle ne gêne pas : absente du ciel pendant la nuit noire."));
+          void m;
+        }
+
+        function dessiner() {
+          var s = S[etat.i], box = $("carte"), R = 150, C = 180, svgE, bas = [], corps = [], defs, rg, i;
+          $("heure").textContent = hhmm(T[etat.i]);
+          svgE = sv("svg", { viewBox: "0 0 360 360", "class": "dome", role: "img" });
+          defs = sv("defs", {}); rg = sv("radialGradient", { id: "degrade", cx: "50%", cy: "50%", r: "50%" });
+          rg.appendChild(sv("stop", { offset: "0", style: "stop-color:var(--g1)" })); rg.appendChild(sv("stop", { offset: "0.75", style: "stop-color:var(--g2)" })); rg.appendChild(sv("stop", { offset: "1", style: "stop-color:var(--g3)" }));
+          defs.appendChild(rg); svgE.appendChild(defs);
+          svgE.appendChild(sv("circle", { cx: C, cy: C, r: R, "class": "fond" }));
+          [30, 60].forEach(function (h) { svgE.appendChild(sv("circle", { cx: C, cy: C, r: R * (90 - h) / 90, "class": "anneau" })); });
+          svgE.appendChild(sv("line", { x1: C - R, y1: C, x2: C + R, y2: C, "class": "axe" })); svgE.appendChild(sv("line", { x1: C, y1: C - R, x2: C, y2: C + R, "class": "axe" }));
+          [["N", 0, -1], ["E", -1, 0], ["S", 0, 1], ["O", 1, 0]].forEach(function (p) { var t = sv("text", { x: C + p[1] * (R + 14), y: C + p[2] * (R + 14) + 4, "text-anchor": "middle", "class": "pt" }); t.textContent = p[0]; svgE.appendChild(t); });
+          function xy(b) { var r = R * (90 - b.alt) / 90; return [C - r * sind(b.az), C - r * cosd(b.az)]; }
+          var lune = s.lune;
+          PLANETES.forEach(function (n) { var b = s[n]; if (b.alt > 0) corps.push({ n: n, b: b }); else bas.push(NOMS[n]); });
+          if (lune.alt > 0) corps.push({ n: "lune", b: lune }); else bas.push("la Lune");
+          var places = [], resume = [], dots = corps.map(function (o) { var p = xy(o.b); return { x: p[0], y: p[1], r: o.n === "lune" ? 9 : Math.max(3.5, Math.min(9, 4.5 + (1.5 - o.b.mag) * 0.9)) }; });
+          corps.forEach(function (o, idx) {
+            var p = [dots[idx].x, dots[idx].y], r = dots[idx].r, g = sv("g", {});
+            if (o.n === "lune") { dessinLune(g, p[0], p[1], r, lune.angle); miroirSud(g, p[0]); }
+            else { if (o.b.mag < 0) g.appendChild(sv("circle", { cx: p[0], cy: p[1], r: r * 2.2, fill: coul(o.n), opacity: ".22" })); g.appendChild(sv("circle", { cx: p[0], cy: p[1], r: r, fill: coul(o.n) })); }
+            svgE.appendChild(g);
+            var nom = o.n === "lune" ? "Lune" : NOMS[o.n], w = nom.length * 6.4 + 4, essais = [[r + 5, 4, "start"], [-r - 5, 4, "end"], [0, r + 15, "middle"], [0, -r - 7, "middle"], [r + 5, 17, "start"], [-r - 5, -9, "end"]], meilleur = null, k, j;
+            essais.forEach(function (c) {
+              var x = p[0] + c[0], y = p[1] + c[1], x0 = c[2] === "start" ? x : c[2] === "end" ? x - w : x - w / 2, mal = 0;
+              if (x0 < 4 || x0 + w > 356 || y < 12 || y > 352) mal += 50;
+              for (j = 0; j < places.length; j++) if (x0 < places[j][0] + places[j][2] && x0 + w > places[j][0] && y - 11 < places[j][1] && y + 3 > places[j][1] - 11) mal += 10;
+              for (j = 0; j < dots.length; j++) if (x0 - dots[j].r < dots[j].x && dots[j].x < x0 + w + dots[j].r && y - 11 - dots[j].r < dots[j].y && dots[j].y < y + 3 + dots[j].r) mal += (j === idx ? 0 : 6);
+              if (!meilleur || mal < meilleur.mal) meilleur = { mal: mal, x: x, y: y, a: c[2], x0: x0 };
+            });
+            places.push([meilleur.x0, meilleur.y, w]); var t = sv("text", { x: meilleur.x, y: meilleur.y, "text-anchor": meilleur.a }); t.textContent = nom; svgE.appendChild(t);
+            resume.push(nom + " " + posTexte(o.b));
+          });
+          svgE.setAttribute("aria-label", "Carte du ciel à " + hhmm(T[etat.i]) + (resume.length ? " : " + resume.join(" ; ") : " : aucun astre au-dessus de l'horizon"));
+          box.textContent = ""; box.appendChild(svgE);
+          var txt = []; if (s.soleil.alt > -0.833) txt.push("Le Soleil est levé à cette heure.");
+          if (bas.length) txt.push("Sous l'horizon à cette heure : " + bas.join(", ") + ".");
+          $("bas").textContent = txt.join(" ");
+          void i;
+        }
+
+        function allerA(i) { etat.i = Math.max(etat.i0, Math.min(etat.i1, i)); $("curseur").value = String(etat.i); dessiner(); }
+
+        function rendrePied() {
+          var tz = ""; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { tz = ""; }
+          $("pied").textContent = "Heures de votre appareil" + (tz ? " (" + tz + ")" : "") + ". Positions calculées sur votre appareil à partir d'éléments orbitaux simplifiés, avec des écarts de quelques centièmes de degré par rapport à un logiciel d'éphémérides de référence ; les magnitudes sont à 0,3 près environ. Une planète est comptée visible quand elle dépasse 5° de hauteur et que le ciel est assez sombre pour sa luminosité. La météo, la pollution lumineuse et le relief ne sont pas pris en compte. Aucune donnée n'est envoyée : votre position reste sur votre appareil.";
+        }
+
+        function tout() {
+          try {
+            calculer();
+            var maint = Date.now(), dansNuit = maint >= T[etat.i0] && maint <= T[etat.i1], dep = etat.crepuscule ? Math.round((etat.crepuscule + 1800000 - T[0]) / PAS) : etat.i0;
+            var ci = $("curseur"); ci.min = String(etat.i0); ci.max = String(etat.i1);
+            etat.i = Math.max(etat.i0, Math.min(etat.i1, dansNuit && etat.jour === jourParDefaut() ? Math.round((maint - T[0]) / PAS) : dep)); ci.value = String(etat.i);
+            $("maintenant").hidden = !dansNuit;
+            $("sous").textContent = etat.nom + " · " + (etat.jour === jourParDefaut() ? "cette nuit" : "nuit choisie");
+            rendreNuit(); dessiner(); rendrePlanetes(); rendreLune(); rendrePied(); $("msg").textContent = "";
+          } catch (e) { $("msg").textContent = "Le calcul a échoué pour ce lieu ou cette date. Vérifiez les valeurs saisies."; }
+        }
+
+        // ---- lieu et date ----------------------------------------------------------------------------------------------------------
+        function remplirLieux() {
+          var sel = $("lieu"), i; sel.textContent = "";
+          VILLES.forEach(function (v, k) { var o = el("option", null, v[0]); o.value = "v" + k; sel.appendChild(o); });
+          if (lieuxPerso) { var o = el("option", null, lieuxPerso.nom); o.value = "perso"; sel.appendChild(o); }
+          var a = el("option", null, "Autres coordonnées…"); a.value = "autre"; sel.appendChild(a);
+          for (i = 0; i < VILLES.length; i++) if (VILLES[i][0] === etat.nom) sel.value = "v" + i;
+          if (lieuxPerso && etat.nom === lieuxPerso.nom) sel.value = "perso";
+        }
+        function fixerLieu(nom, lat, lon) { etat.nom = nom; etat.lat = lat; etat.lon = lon; stock.ecrire("fp-ciel-lieu", JSON.stringify({ nom: nom, lat: lat, lon: lon })); }
+        function coordsValides(la, lo) { return isFinite(la) && isFinite(lo) && la >= -90 && la <= 90 && lo >= -180 && lo <= 180; }
+        function nomCoord(la, lo) { return nb(Math.abs(la), 2) + "° " + (la >= 0 ? "N" : "S") + ", " + nb(Math.abs(lo), 2) + "° " + (lo >= 0 ? "E" : "O"); }
+
+        $("lieu").addEventListener("change", function () {
+          var v = this.value; $("coord").hidden = v !== "autre";
+          if (v === "autre") { $("lat").value = String(etat.lat); $("lon").value = String(etat.lon); $("lat").focus(); return; }
+          if (v === "perso") { fixerLieu(lieuxPerso.nom, lieuxPerso.lat, lieuxPerso.lon); tout(); return; }
+          var c = VILLES[+v.slice(1)]; fixerLieu(c[0], c[1], c[2]); tout();
+        });
+        $("appliquer").addEventListener("click", function () {
+          var la = parseFloat($("lat").value), lo = parseFloat($("lon").value);
+          if (!coordsValides(la, lo)) { $("msg").textContent = "Latitude entre −90 et 90, longitude entre −180 et 180."; return; }
+          lieuxPerso = { nom: nomCoord(la, lo), lat: la, lon: lo }; fixerLieu(lieuxPerso.nom, la, lo); remplirLieux(); $("coord").hidden = true; tout();
+        });
+        $("jour").addEventListener("change", function () { if (!/^\d{4}-\d{2}-\d{2}$/.test(this.value)) { this.value = etat.jour; return; } etat.jour = this.value; tout(); });
+        $("gps").addEventListener("click", function () {
+          var msg = $("msg"); msg.textContent = "";
+          if (!navigator.geolocation) { msg.textContent = "La localisation n'est pas disponible ici. Choisissez une ville dans la liste."; return; }
+          msg.textContent = "Recherche de votre position…";
+          function echec(e) { msg.textContent = e && e.code === 1 ? "Localisation refusée. Choisissez une ville dans la liste ou saisissez des coordonnées." : "Position introuvable. Choisissez une ville dans la liste."; }
+          try {
+            navigator.geolocation.getCurrentPosition(function (p) {
+              var la = p.coords.latitude, lo = p.coords.longitude; lieuxPerso = { nom: "Ma position (" + nomCoord(la, lo) + ")", lat: la, lon: lo };
+              fixerLieu(lieuxPerso.nom, la, lo); remplirLieux(); $("coord").hidden = true; tout();
+            }, echec, { timeout: 10000, maximumAge: 600000 });
+          } catch (e) { echec(null); }
+        });
+        $("curseur").addEventListener("input", function () { etat.i = +this.value; dessiner(); });
+        $("maintenant").addEventListener("click", function () { allerA(Math.round((Date.now() - T[0]) / PAS)); });
+        $("rouge").addEventListener("click", function () { var on = !document.body.classList.contains("rouge"); document.body.classList.toggle("rouge", on); this.setAttribute("aria-pressed", on ? "true" : "false"); stock.ecrire("fp-ciel-rouge", on ? "1" : "0"); dessiner(); rendrePlanetes(); });
+
+        // ---- démarrage -------------------------------------------------------------------------------------------------------------
+        (function () {
+          var sauve = null; try { sauve = JSON.parse(stock.lire("fp-ciel-lieu") || "null"); } catch (e) { sauve = null; }
+          if (sauve && coordsValides(sauve.lat, sauve.lon) && typeof sauve.nom === "string") {
+            etat.nom = sauve.nom.slice(0, 80); etat.lat = sauve.lat; etat.lon = sauve.lon;
+            var connue = VILLES.some(function (v) { return v[0] === etat.nom; }); if (!connue) lieuxPerso = { nom: etat.nom, lat: etat.lat, lon: etat.lon };
+          }
+          if (stock.lire("fp-ciel-rouge") === "1") { document.body.classList.add("rouge"); $("rouge").setAttribute("aria-pressed", "true"); }
+          etat.jour = jourParDefaut(); $("jour").value = etat.jour; remplirLieux(); tout();
+        })();
+      })();
+      </script>
+      </body>
+      </html>
+
+  - id: page
+    type: python
+    description: "Ouverture de la page"
+    code: |
+      import os, pathlib, secrets, shutil, webbrowser
+
+      page = "output/{{run_id}}/ciel.html"
+      base = (os.environ.get("FLOWPORTAL_PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+      if base.startswith("https://"):
+          page_id = secrets.token_urlsafe(16)
+          dossier = pathlib.Path("tmp/public/pages")
+          dossier.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(page, dossier / (page_id + ".html"))
+          print("FLOWPORTAL_OPEN=" + base + "/api/public/page/" + page_id)
+      else:
+          print("FLOWPORTAL_OPEN=" + page)
+          if not webbrowser.open_new_tab(pathlib.Path(page).resolve().as_uri()):
+              print("Planètes visibles : " + page)
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Planètes visibles ouvert"

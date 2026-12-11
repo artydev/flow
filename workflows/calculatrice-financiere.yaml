@@ -1,0 +1,280 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Calculatrice financière"
+category: Argent et calculs
+description: >-
+  Quatre calculs dans une seule page : prêt (mensualité avec assurance, coût total, TAEG approximatif, tableau
+  d'amortissement par année), capacité d'emprunt (selon revenus, crédits en cours et taux d'endettement), épargne
+  (intérêts composés avec versements mensuels, valeur en pouvoir d'achat avec l'inflation) et TVA (HT vers TTC et
+  inverse, arrondie au centime). Les résultats se mettent à jour pendant la saisie ; tout se calcule dans la page,
+  sans clé, sans agent, sans envoi de données. Simulations indicatives : elles ne remplacent ni l'offre d'une banque
+  ni un conseil financier.
+
+steps:
+
+  - id: modele
+    type: file_write
+    description: "Écriture de la page"
+    path: output/{{run_id}}/finance.html
+    content: |
+      <!DOCTYPE html>
+      <html lang="fr">
+      <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Calculatrice financière</title>
+      <style>
+        :root { color-scheme: light dark; --bg:#f3f6f5; --carte:#fff; --texte:#15231f; --doux:#51635d; --bord:#cbd8d3; --accent:#0f6b5c; --accent-texte:#fff; --ko:#b3261e; --fond:#e4f1ed; --focus:#0b57d0; }
+        @media (prefers-color-scheme: dark) { :root { --bg:#101614; --carte:#18211e; --texte:#eaf3ef; --doux:#a9bbb4; --bord:#33433e; --accent:#46c2a8; --accent-texte:#06231c; --ko:#ff9b92; --fond:#1b3a33; --focus:#8ab4ff; } }
+        * { box-sizing:border-box; }
+        body { margin:0; background:var(--bg); color:var(--texte); font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; padding:20px 14px 40px; }
+        [hidden] { display:none !important; }
+        main { max-width:38rem; margin:0 auto; }
+        h1 { font-size:1.6rem; line-height:1.2; margin:0 0 14px; }
+        [role=tablist] { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 14px; }
+        [role=tab] { font:inherit; font-size:.95rem; font-weight:600; padding:9px 14px; border-radius:999px; border:1px solid var(--bord); background:var(--carte); color:var(--texte); cursor:pointer; }
+        [role=tab][aria-selected=true] { background:var(--accent); color:var(--accent-texte); border-color:var(--accent); }
+        .carte { background:var(--carte); border:1px solid var(--bord); border-radius:14px; padding:18px; margin:0 0 14px; }
+        .champs { display:grid; grid-template-columns:repeat(auto-fit,minmax(11rem,1fr)); gap:12px 14px; }
+        label { display:block; font-weight:600; font-size:.95rem; margin:0 0 4px; }
+        .aide { display:block; font-weight:400; color:var(--doux); font-size:.85rem; }
+        input, select { width:100%; font:inherit; padding:10px 12px; border-radius:10px; border:2px solid var(--bord); background:var(--bg); color:var(--texte); }
+        input[aria-invalid=true] { border-color:var(--ko); }
+        .err { color:var(--ko); font-weight:600; margin:10px 0 0; min-height:1.4em; }
+        .gros { background:var(--fond); border-radius:12px; padding:14px 16px; margin:0 0 12px; }
+        .gros .v { font-size:2rem; font-weight:800; line-height:1.15; font-variant-numeric:tabular-nums; }
+        .gros .l { color:var(--doux); font-size:.95rem; }
+        dl { margin:0; display:grid; grid-template-columns:1fr auto; gap:6px 14px; }
+        dt { color:var(--doux); } dd { margin:0; font-weight:700; text-align:right; font-variant-numeric:tabular-nums; }
+        table { width:100%; border-collapse:collapse; font-size:.92rem; font-variant-numeric:tabular-nums; margin-top:8px; }
+        th, td { text-align:right; padding:5px 6px; border-bottom:1px solid var(--bord); } th:first-child, td:first-child { text-align:left; }
+        details { margin-top:12px; } summary { cursor:pointer; font-weight:600; }
+        .note { color:var(--doux); font-size:.88rem; margin:12px 0 0; }
+        :focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+      </style>
+      </head>
+      <body>
+      <main>
+        <h1>Calculatrice financière</h1>
+        <div role="tablist" aria-label="Type de calcul" id="onglets">
+          <button role="tab" id="t-pret" aria-controls="p-pret" aria-selected="true">Prêt</button>
+          <button role="tab" id="t-capa" aria-controls="p-capa" aria-selected="false" tabindex="-1">Capacité d'emprunt</button>
+          <button role="tab" id="t-epargne" aria-controls="p-epargne" aria-selected="false" tabindex="-1">Épargne</button>
+          <button role="tab" id="t-tva" aria-controls="p-tva" aria-selected="false" tabindex="-1">TVA</button>
+        </div>
+
+        <section id="p-pret" role="tabpanel" aria-labelledby="t-pret" class="carte">
+          <div class="champs">
+            <div><label for="pr-m">Montant emprunté (€)</label><input id="pr-m" inputmode="decimal" value="200000"></div>
+            <div><label for="pr-t">Taux annuel (%)<span class="aide">hors assurance</span></label><input id="pr-t" inputmode="decimal" value="3,5"></div>
+            <div><label for="pr-d">Durée (ans)</label><input id="pr-d" inputmode="decimal" value="20"></div>
+            <div><label for="pr-a">Assurance (% par an)<span class="aide">sur le capital emprunté</span></label><input id="pr-a" inputmode="decimal" value="0,3"></div>
+            <div><label for="pr-f">Frais de dossier et garantie (€)</label><input id="pr-f" inputmode="decimal" value="0"></div>
+          </div>
+          <p class="err" role="alert" id="pr-e"></p>
+          <div id="pr-s" hidden>
+            <div class="gros"><div class="v" id="pr-mens"></div><div class="l">par mois, assurance comprise</div></div>
+            <dl>
+              <dt>Mensualité hors assurance</dt><dd id="pr-hors"></dd>
+              <dt>Assurance par mois</dt><dd id="pr-ass"></dd>
+              <dt>Intérêts sur la durée</dt><dd id="pr-int"></dd>
+              <dt>Assurance sur la durée</dt><dd id="pr-assT"></dd>
+              <dt>Coût total du crédit</dt><dd id="pr-cout"></dd>
+              <dt>Total remboursé (capital compris)</dt><dd id="pr-tot"></dd>
+              <dt>TAEG approximatif</dt><dd id="pr-taeg"></dd>
+            </dl>
+            <details><summary>Tableau d'amortissement par année</summary>
+              <table><thead><tr><th scope="col">Année</th><th scope="col">Capital remboursé</th><th scope="col">Intérêts</th><th scope="col">Capital restant dû</th></tr></thead><tbody id="pr-tab"></tbody></table>
+            </details>
+          </div>
+          <p class="note">Mensualités constantes, assurance calculée sur le capital initial. Le TAEG est une estimation (frais de dossier et garantie inclus, autres frais exclus) : seule l'offre de prêt de la banque fait foi.</p>
+        </section>
+
+        <section id="p-capa" role="tabpanel" aria-labelledby="t-capa" class="carte" hidden>
+          <div class="champs">
+            <div><label for="ca-r">Revenus nets par mois (€)</label><input id="ca-r" inputmode="decimal" value="4000"></div>
+            <div><label for="ca-c">Crédits déjà en cours (€ par mois)</label><input id="ca-c" inputmode="decimal" value="0"></div>
+            <div><label for="ca-e">Taux d'endettement maximal (%)</label><input id="ca-e" inputmode="decimal" value="35"></div>
+            <div><label for="ca-t">Taux annuel (%)</label><input id="ca-t" inputmode="decimal" value="3,5"></div>
+            <div><label for="ca-d">Durée (ans)</label><input id="ca-d" inputmode="decimal" value="25"></div>
+            <div><label for="ca-a">Assurance (% par an)</label><input id="ca-a" inputmode="decimal" value="0,3"></div>
+          </div>
+          <p class="err" role="alert" id="ca-e2"></p>
+          <div id="ca-s" hidden>
+            <div class="gros"><div class="v" id="ca-cap"></div><div class="l">de capital empruntable</div></div>
+            <dl>
+              <dt>Mensualité maximale, assurance comprise</dt><dd id="ca-mens"></dd>
+              <dt>Coût total du crédit (intérêts et assurance)</dt><dd id="ca-cout"></dd>
+            </dl>
+          </div>
+          <p class="note" id="ca-n">Le taux d'endettement maximal de 35 % est un repère courant, assurance incluse : vérifiez la règle en vigueur et les critères de votre banque. Hors apport, frais de notaire et reste à vivre.</p>
+        </section>
+
+        <section id="p-epargne" role="tabpanel" aria-labelledby="t-epargne" class="carte" hidden>
+          <div class="champs">
+            <div><label for="ep-i">Capital de départ (€)</label><input id="ep-i" inputmode="decimal" value="5000"></div>
+            <div><label for="ep-v">Versement par mois (€)</label><input id="ep-v" inputmode="decimal" value="200"></div>
+            <div><label for="ep-t">Rendement annuel (%)</label><input id="ep-t" inputmode="decimal" value="3"></div>
+            <div><label for="ep-d">Durée (ans)</label><input id="ep-d" inputmode="decimal" value="10"></div>
+            <div><label for="ep-f">Inflation (% par an)<span class="aide">facultatif</span></label><input id="ep-f" inputmode="decimal" value="0"></div>
+          </div>
+          <p class="err" role="alert" id="ep-e"></p>
+          <div id="ep-s" hidden>
+            <div class="gros"><div class="v" id="ep-fin"></div><div class="l">de capital à la fin</div></div>
+            <dl>
+              <dt>Total versé (départ compris)</dt><dd id="ep-ver"></dd>
+              <dt>Intérêts gagnés</dt><dd id="ep-int"></dd>
+              <dt id="ep-rl" hidden>Capital en pouvoir d'achat d'aujourd'hui</dt><dd id="ep-rv" hidden></dd>
+            </dl>
+            <details><summary>Évolution par année</summary>
+              <table><thead><tr><th scope="col">Année</th><th scope="col">Total versé</th><th scope="col">Intérêts</th><th scope="col">Capital</th></tr></thead><tbody id="ep-tab"></tbody></table>
+            </details>
+          </div>
+          <p class="note">Rendement annuel effectif, intérêts calculés chaque mois, versements en fin de mois. Avant impôts et prélèvements sociaux, sans frais, rendement supposé constant : une simulation, pas une promesse.</p>
+        </section>
+
+        <section id="p-tva" role="tabpanel" aria-labelledby="t-tva" class="carte" hidden>
+          <div class="champs">
+            <div><label for="tv-m">Montant (€)</label><input id="tv-m" inputmode="decimal" value="100"></div>
+            <div><label for="tv-s">Ce montant est</label><select id="tv-s"><option value="ht">Hors taxes (HT)</option><option value="ttc">Toutes taxes comprises (TTC)</option></select></div>
+            <div><label for="tv-t">Taux de TVA</label><select id="tv-t"><option value="20">20 % (taux normal)</option><option value="10">10 %</option><option value="5.5">5,5 %</option><option value="2.1">2,1 %</option><option value="autre">Autre taux…</option></select></div>
+            <div id="tv-ag" hidden><label for="tv-a">Autre taux (%)</label><input id="tv-a" inputmode="decimal" value="8,5"></div>
+          </div>
+          <p class="err" role="alert" id="tv-e"></p>
+          <div id="tv-s2" hidden>
+            <div class="gros"><div class="v" id="tv-ttc"></div><div class="l" id="tv-l"></div></div>
+            <dl><dt>Montant HT</dt><dd id="tv-ht"></dd><dt>TVA</dt><dd id="tv-tva"></dd><dt>Montant TTC</dt><dd id="tv-ttc2"></dd></dl>
+          </div>
+          <p class="note">Montants arrondis au centime. Les taux varient selon les produits et les territoires : vérifiez le taux applicable.</p>
+        </section>
+      </main>
+      <script>
+      (function () {
+        "use strict";
+        function $(i) { return document.getElementById(i); }
+        var EUR = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
+        var PCT = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
+        function eur(x) { return EUR.format(Math.round(x * 100) / 100); }
+        function num(id) {
+          var t = $(id).value.replace(/[\s  ]/g, "").replace(",", ".");
+          return t === "" || !/^-?\d*\.?\d+$|^-?\d+\.$/.test(t) ? NaN : parseFloat(t);
+        }
+        // lit les champs ; renvoie les valeurs, ou affiche l'erreur et renvoie null
+        function lire(champs, erreur) {
+          var out = {}, mal = null;
+          champs.forEach(function (c) {
+            var v = num(c[0]); $(c[0]).removeAttribute("aria-invalid");
+            if (isNaN(v) || v < c[2] || v > c[3]) { if (!mal) mal = c; $(c[0]).setAttribute("aria-invalid", "true"); }
+            out[c[0]] = v;
+          });
+          $(erreur).textContent = mal ? (isNaN(out[mal[0]]) ? "Saisissez un nombre dans « " + mal[1] + " »." : "« " + mal[1] + " » doit être compris entre " + PCT.format(mal[2]) + " et " + PCT.format(mal[3]) + ".") : "";
+          return mal ? null : out;
+        }
+        function facteurAnnuite(r, n) { return r === 0 ? 1 / n : r / (1 - Math.pow(1 + r, -n)); }
+
+        // ---- prêt ----
+        function pret() {
+          var v = lire([["pr-m", "Montant emprunté", 1, 1e8], ["pr-t", "Taux annuel", 0, 50], ["pr-d", "Durée", 0.25, 50], ["pr-a", "Assurance", 0, 10], ["pr-f", "Frais de dossier et garantie", 0, 1e7]], "pr-e");
+          $("pr-s").hidden = !v; if (!v) return;
+          var P = v["pr-m"], r = v["pr-t"] / 1200, n = Math.round(v["pr-d"] * 12), ass = P * v["pr-a"] / 1200, fr = v["pr-f"];
+          var m = P * facteurAnnuite(r, n), tot = (m + ass) * n, inter = m * n - P;
+          // TAEG : taux mensuel qui égalise (capital - frais) et les mensualités, assurance comprise
+          var lo = 0, hi = 1, i;
+          for (i = 0; i < 100; i++) { var mid = (lo + hi) / 2, val = 0, k; val = mid === 0 ? (m + ass) * n : (m + ass) * (1 - Math.pow(1 + mid, -n)) / mid; if (val > P - fr) lo = mid; else hi = mid; }
+          var taeg = Math.pow(1 + (lo + hi) / 2, 12) - 1;
+          $("pr-mens").textContent = eur(m + ass); $("pr-hors").textContent = eur(m); $("pr-ass").textContent = eur(ass);
+          $("pr-int").textContent = eur(inter); $("pr-assT").textContent = eur(ass * n); $("pr-cout").textContent = eur(inter + ass * n + fr);
+          $("pr-tot").textContent = eur(tot + fr); $("pr-taeg").textContent = PCT.format(taeg * 100) + " %";
+          var bal = P, rows = "", capA = 0, intA = 0, mois;
+          for (mois = 1; mois <= n; mois++) {
+            var it = bal * r, cp = m - it; bal = Math.max(0, bal - cp); capA += cp; intA += it;
+            if (mois % 12 === 0 || mois === n) { rows += "<tr><td>" + Math.ceil(mois / 12) + "</td><td>" + eur(capA) + "</td><td>" + eur(intA) + "</td><td>" + eur(bal < 0.005 ? 0 : bal) + "</td></tr>"; capA = 0; intA = 0; }
+          }
+          $("pr-tab").innerHTML = rows;      // seulement des nombres formatés par Intl
+        }
+
+        // ---- capacité d'emprunt ----
+        function capa() {
+          var v = lire([["ca-r", "Revenus nets", 0, 1e7], ["ca-c", "Crédits en cours", 0, 1e7], ["ca-e", "Taux d'endettement", 1, 100], ["ca-t", "Taux annuel", 0, 50], ["ca-d", "Durée", 0.25, 50], ["ca-a", "Assurance", 0, 10]], "ca-e2");
+          $("ca-s").hidden = !v; if (!v) return;
+          var maxi = v["ca-r"] * v["ca-e"] / 100 - v["ca-c"], n = Math.round(v["ca-d"] * 12), r = v["ca-t"] / 1200;
+          if (maxi <= 0) { $("ca-e2").textContent = "Avec ces chiffres, vos crédits en cours atteignent déjà le taux d'endettement maximal : il ne reste pas de marge pour un nouvel emprunt."; $("ca-s").hidden = true; return; }
+          var P = maxi / (facteurAnnuite(r, n) + v["ca-a"] / 1200), m = P * facteurAnnuite(r, n), ass = P * v["ca-a"] / 1200;
+          $("ca-cap").textContent = eur(P); $("ca-mens").textContent = eur(maxi); $("ca-cout").textContent = eur((m + ass) * n - P);
+        }
+
+        // ---- épargne ----
+        function epargne() {
+          var v = lire([["ep-i", "Capital de départ", 0, 1e9], ["ep-v", "Versement par mois", 0, 1e8], ["ep-t", "Rendement annuel", -50, 100], ["ep-d", "Durée", 0.083, 80], ["ep-f", "Inflation", -50, 100]], "ep-e");
+          $("ep-s").hidden = !v; if (!v) return;
+          var rm = Math.pow(1 + v["ep-t"] / 100, 1 / 12) - 1, n = Math.round(v["ep-d"] * 12), bal = v["ep-i"], ver = v["ep-i"], rows = "", k;
+          for (k = 1; k <= n; k++) {
+            bal = bal * (1 + rm) + v["ep-v"]; ver += v["ep-v"];
+            if (k % 12 === 0 || k === n) rows += "<tr><td>" + Math.ceil(k / 12) + "</td><td>" + eur(ver) + "</td><td>" + eur(bal - ver) + "</td><td>" + eur(bal) + "</td></tr>";
+          }
+          $("ep-fin").textContent = eur(bal); $("ep-ver").textContent = eur(ver); $("ep-int").textContent = eur(bal - ver);
+          var inf = v["ep-f"] !== 0;
+          $("ep-rl").hidden = !inf; $("ep-rv").hidden = !inf;
+          if (inf) $("ep-rv").textContent = eur(bal / Math.pow(1 + v["ep-f"] / 100, n / 12));
+          $("ep-tab").innerHTML = rows;
+        }
+
+        // ---- TVA (calcul en centimes entiers) ----
+        function tva() {
+          $("tv-ag").hidden = $("tv-t").value !== "autre";
+          var champs = [["tv-m", "Montant", 0, 1e9]];
+          if (!$("tv-ag").hidden) champs.push(["tv-a", "Autre taux", 0, 100]);
+          var v = lire(champs, "tv-e"); $("tv-s2").hidden = !v; if (!v) return;
+          var taux = $("tv-t").value === "autre" ? v["tv-a"] : parseFloat($("tv-t").value), c = Math.round(v["tv-m"] * 100), ht, ttc;
+          if ($("tv-s").value === "ht") { ht = c; ttc = Math.round(c * (100 + taux) / 100); } else { ttc = c; ht = Math.round(c * 100 / (100 + taux)); }
+          $("tv-ttc").textContent = eur(($("tv-s").value === "ht" ? ttc : ht) / 100);
+          $("tv-l").textContent = $("tv-s").value === "ht" ? "toutes taxes comprises" : "hors taxes";
+          $("tv-ht").textContent = eur(ht / 100); $("tv-tva").textContent = eur((ttc - ht) / 100); $("tv-ttc2").textContent = eur(ttc / 100);
+        }
+
+        var CALC = { pret: pret, capa: capa, epargne: epargne, tva: tva };
+        Object.keys(CALC).forEach(function (k) {
+          var p = $("p-" + k);
+          Array.prototype.forEach.call(p.querySelectorAll("input,select"), function (e) { e.addEventListener("input", CALC[k]); e.addEventListener("change", CALC[k]); });
+        });
+        var onglets = Array.prototype.slice.call(document.querySelectorAll("[role=tab]"));
+        function choisir(t, focus) {
+          onglets.forEach(function (o) { var on = o === t; o.setAttribute("aria-selected", String(on)); o.tabIndex = on ? 0 : -1; $(o.getAttribute("aria-controls")).hidden = !on; });
+          if (focus) t.focus();
+          CALC[t.id.slice(2)]();
+        }
+        onglets.forEach(function (t, i) {
+          t.addEventListener("click", function () { choisir(t, false); });
+          t.addEventListener("keydown", function (e) {
+            var j = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? onglets.length - 1 : -1;
+            if (j >= 0) { e.preventDefault(); choisir(onglets[(j + onglets.length) % onglets.length], true); }
+          });
+        });
+        Object.keys(CALC).forEach(function (k) { CALC[k](); });
+      })();
+      </script>
+      </body>
+      </html>
+
+  - id: page
+    type: python
+    description: "Ouverture de la page"
+    code: |
+      import os, pathlib, secrets, shutil, webbrowser
+
+      page = "output/{{run_id}}/finance.html"
+      base = (os.environ.get("FLOWPORTAL_PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+      if base.startswith("https://"):
+          page_id = secrets.token_urlsafe(16)
+          dossier = pathlib.Path("tmp/public/pages")
+          dossier.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(page, dossier / (page_id + ".html"))
+          print("FLOWPORTAL_OPEN=" + base + "/api/public/page/" + page_id)
+      else:
+          print("FLOWPORTAL_OPEN=" + page)
+          if not webbrowser.open_new_tab(pathlib.Path(page).resolve().as_uri()):
+              print("Calculatrice financière : " + page)
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Calculatrice financière ouverte"

@@ -7,13 +7,120 @@
      s'affichent dans la carte lancée. Les couleurs viennent toutes de portal.css. */
   .page { max-width: 1120px; padding-left: 24px; padding-right: 24px; }
   header { padding: 40px 0 8px; align-items: flex-start; }
-  header h1 { font-size: 34px; }
+  header h1 { font-size: 38px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; margin: 0 0 6px; }
+  .brand { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "logo titre" "sous sous"; align-items: center; gap: 12px 16px; }
+  .brand > div { display: contents; }                         /* le titre et le sous-titre deviennent des cases de la grille */
+  .brand .logo { grid-area: logo; }
+  .brand h1 { grid-area: titre; margin: 0; }
+  .brand p { grid-area: sous; margin: 0; }
+  .logo { flex: none; width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); }
+  .logo svg { display: block; width: 32px; height: 32px; }
   header p { font-size: 16px; }
   #theme-toggle-button { font-size: 13px; padding: 6px 12px; border-radius: 999px; }
 
-  .workflow-card[hidden] { display: none; }        /* le display:flex de .workflow-card l'emporterait sur [hidden] */
-  .category-bar { margin: 20px 0 0; }
-  .category-bar[hidden] { display: none; }
+  .workflow-grid .workflow-card[hidden] { display: none; }     /* plus précis que .rows .workflow-card (display:grid), sinon le filtre ne masquerait rien en mode liste */
+  /* Présentation « tuiles » (par défaut) ou « liste » : l'en-tête de chaque outil est un bouton qui déplie sa fiche. */
+  .pf-tools { display: flex; justify-content: flex-end; margin: 22px 0 0; }
+  .view-switch { display: flex; gap: 6px; }
+  #recents { margin: 16px 0 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #recents[hidden] { display: none; }
+  #recents .recent-label { color: var(--mute); font-size: 13px; }
+  #count { margin: 12px 0 0; color: var(--mute); font-size: 13px; }
+  .workflow-card .pf-h { margin: 0; font-size: 14px; font-weight: 400; }
+  .pf-toggle { display: flex; width: 100%; font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0;
+               text-align: inherit; cursor: pointer; border-radius: 10px; }
+  .pf-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .pf-text { display: flex; flex-direction: column; min-width: 0; }
+  .pf-title { font-size: 16px; font-weight: 600; line-height: 1.3; }
+  .pf-sub { color: var(--mute); font-size: 13px; line-height: 1.4; }
+  .workflow-card .pf-icon svg { display: block; flex: none; width: 26px; height: 26px; }
+  .rows .pf-icon svg { width: 20px; height: 20px; }
+  .tiles .is-open .pf-icon svg, .tiles .is-active .pf-icon svg { width: 22px; height: 22px; }
+  .workflow-card .pf-icon { font-weight: 700; font-size: 18px; color: color-mix(in srgb, hsl(var(--cat-hue, 0) 75% 50%) 55%, var(--ink));
+             background: hsl(var(--cat-hue, 0) 60% 50% / 0.16); }
+  .pf-detail { display: flex; flex-direction: column; gap: 12px; }
+
+  .workflow-grid.tiles { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; align-items: stretch; }
+  .tiles .workflow-card { padding: 14px 8px 12px; gap: 0; }
+  .tiles .pf-toggle { flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+  .tiles .pf-icon { width: 48px; height: 48px; border-radius: 14px; font-size: 22px; }
+  .tiles .pf-text { align-self: stretch; align-items: center; width: 100%; }
+  .tiles .pf-title { font-size: 14px; width: 100%; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .tiles .pf-sub, .tiles .category-label, .tiles .pf-detail { display: none; }
+  .tiles .workflow-card.is-open, .tiles .workflow-card.is-active { grid-column: 1 / -1; padding: 18px; gap: 12px; }
+  .tiles .is-open .pf-toggle, .tiles .is-active .pf-toggle { flex-direction: row; align-items: center; gap: 12px; text-align: left; }
+  .tiles .is-open .pf-text, .tiles .is-active .pf-text { align-self: auto; align-items: flex-start; width: auto; }
+  .tiles .is-open .pf-title, .tiles .is-active .pf-title { font-size: 18px; display: block; text-align: left; width: auto; }
+  .tiles .is-open .pf-icon, .tiles .is-active .pf-icon { width: 40px; height: 40px; border-radius: 12px; font-size: 18px; }
+  .tiles .is-open .category-label, .tiles .is-active .category-label { display: inline-block; margin-left: auto; }
+  .tiles .is-open .pf-detail, .tiles .is-active .pf-detail { display: flex; }
+
+  .workflow-grid.rows { grid-template-columns: 1fr; gap: 8px; }
+  .rows .workflow-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "toggle launch" "desc desc" "panel panel";
+                         align-items: center; gap: 0 12px; padding: 12px 14px; }
+  .rows .pf-h { grid-area: toggle; min-width: 0; }
+  .rows .pf-toggle { align-items: center; gap: 12px; }
+  .rows .pf-icon { width: 36px; height: 36px; border-radius: 10px; font-size: 16px; }
+  .rows .pf-title { font-size: 15px; }
+  .rows .pf-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rows .category-label { align-self: center; margin: 0 0 0 auto; flex: none; }
+  .rows .pf-detail { display: contents; }
+  .rows .card-footer { grid-area: launch; margin: 0; }
+  .rows .card-footer .launch { padding: 8px 16px; }
+  .rows .pf-full { grid-area: desc; display: none; margin-top: 10px; }
+  .rows .pf-panel { grid-area: panel; }
+  .rows .pf-panel:not(:empty) { margin-top: 12px; }
+  .rows .is-open .pf-full, .rows .is-active .pf-full { display: block; }
+  .rows .is-open .pf-sub, .rows .is-active .pf-sub { display: none; }
+  .tiles .pf-full { margin: 0; }
+  @media (max-width: 560px) { .rows .category-label { display: none; } .rows .workflow-card .pf-toggle { gap: 10px; } }        /* le display:flex de .workflow-card l'emporterait sur [hidden] */
+  /* Accueil en « dossiers » : une carte par catégorie ; on y entre pour voir ses outils (tuiles ou liste). */
+  .folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 16px; }
+  .folders[hidden] { display: none; }
+  .folder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px 10px; text-align: center; cursor: pointer;
+            font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+  .folder:hover { border-color: var(--accent); }
+  .folder:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .folder .pf-icon { color: color-mix(in srgb, hsl(var(--cat-hue, 0) 75% 50%) 55%, var(--ink)); background: hsl(var(--cat-hue, 0) 60% 50% / 0.16); width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; --cat-hue: 160; }
+  .folder .pf-icon svg { display: block; width: 24px; height: 24px; }
+  .folders.rows { grid-template-columns: 1fr; gap: 8px; }
+  .folders.rows .folder { flex-direction: row; align-items: center; justify-content: flex-start; text-align: left; gap: 12px; padding: 10px 14px; }
+  .folders.rows .pf-icon { width: 36px; height: 36px; border-radius: 10px; }
+  .folders.rows .pf-icon svg { width: 20px; height: 20px; }
+  .folders.rows .folder-name { flex: 1; min-width: 0; }
+  .folders.rows .folder-count::after { content: "  ›" / ""; font-size: 18px; }
+  .folder-name { font-size: 15px; font-weight: 600; line-height: 1.3; }
+  .folder-count { color: var(--mute); font-size: 13px; }
+  /* Favoris : étoile sur la tuile ou la ligne, bouton « Favori » dans la fiche ouverte, dossier « Favoris » en tête de l'accueil. */
+  .pf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .workflow-card .pf-toggle { position: relative; }
+  .pf-star { display: none; flex: none; color: color-mix(in srgb, hsl(42 92% 50%) 75%, var(--ink)); }
+  .is-fav .pf-star { display: inline-grid; place-items: center; }
+  .pf-star svg { display: block; width: 16px; height: 16px; }
+  .tiles .pf-star { position: absolute; top: -8px; right: -2px; }
+  .tiles .is-open .pf-star, .tiles .is-active .pf-star { position: static; margin-left: 6px; }
+  .rows .pf-star { display: none; }                           /* en liste, le bouton « Favori » de la ligne montre déjà l'état */
+  .workflow-card .card-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .pf-fav { display: inline-flex; align-items: center; gap: 6px; padding: 10px 14px; }
+  .pf-fav svg { display: block; width: 18px; height: 18px; }
+  .pf-fav[aria-pressed="true"] { background: color-mix(in srgb, hsl(42 92% 50%) 16%, transparent); border-color: color-mix(in srgb, hsl(42 92% 50%) 75%, var(--ink)); color: color-mix(in srgb, hsl(42 92% 50%) 55%, var(--ink)); }
+  .rows .card-footer .pf-fav { padding: 8px 12px; }
+  /* Partage des favoris : bandeau d'import (lien reçu) et bouton « Copier le lien » dans la vue Favoris. */
+  .pf-share { margin: 16px 0 0; padding: 14px 16px; border-radius: 12px; border: 1px solid color-mix(in srgb, hsl(42 92% 50%) 60%, var(--line));
+              background: color-mix(in srgb, hsl(42 92% 50%) 10%, transparent); }
+  .pf-share[hidden], #share[hidden], .pf-sharebox[hidden] { display: none; }
+  .pf-share p { margin: 0 0 10px; overflow-wrap: anywhere; }
+  .pf-share .pf-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  #share { margin-left: auto; }
+  .pf-sharebox { margin-top: 10px; }
+  .pf-sharebox p { margin: 0 0 6px; color: var(--mute); font-size: 13px; }
+  .pf-sharebox input { width: 100%; box-sizing: border-box; padding: 10px 12px; font: inherit; font-size: 14px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+  @media (max-width: 560px) { .rows .card-footer .pf-fav { padding: 8px; min-width: 40px; justify-content: center; } .rows .card-footer .pf-fav > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } }
+  .pf-crumb { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+  .pf-crumb[hidden] { display: none; }
+  .pf-home { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 12px; }
+  .pf-home svg { display: block; width: 22px; height: 22px; }
+  .pf-crumb h2 { margin: 0; font-size: 20px; }
   .workflow-grid { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); margin-top: 24px; }
   .workflow-card.is-active { grid-column: 1 / -1; }   /* la carte lancée prend toute la largeur pour la saisie */
   .workflow-card { cursor: default; padding: 22px; gap: 14px; }
@@ -60,18 +167,32 @@
   .pf-visits { margin-top: 6px; font-size: 13px; color: var(--mute); }
   .pf-visits:empty { display: none; }
   footer.pf-foot { margin-top: 40px; text-align: center; color: var(--mute); font-size: 13px; }
-  @media (max-width: 480px) { header h1 { font-size: 28px; } .pf-row .button-primary { width: 100%; } }
+  @media (max-width: 480px) { header h1 { font-size: 30px; } .logo { width: 46px; height: 46px; border-radius: 13px; } .logo svg { width: 26px; height: 26px; } .brand { gap: 10px 12px; } .pf-row .button-primary { width: 100%; } }
 </style>
 </head><body><div class="page">
 <header>
-  <div><h1>Ma Boîte à outils</h1><p>Des outils pratiques pour le quotidien, gratuits et sans compte.</p></div>
+  <div class="brand">
+    <span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="currentColor"><rect x="4" y="4" width="10" height="10" rx="3"/><rect x="18" y="4" width="10" height="10" rx="3" opacity=".5"/><rect x="4" y="18" width="10" height="10" rx="3" opacity=".5"/><rect x="18" y="18" width="10" height="10" rx="3"/></svg></span>
+    <div><h1>Ma Boîte à outils</h1><p>Des outils pratiques pour le quotidien, gratuits et sans compte.</p></div>
+  </div>
   <div class="status-chips"><button class="button-secondary" id="theme-toggle-button" type="button">Thème</button></div>
 </header>
 
-<div class="category-bar" id="category-bar" role="group" aria-label="Filtrer par catégorie" hidden></div>
-<div class="workflow-grid" id="list"></div>
+<div class="pf-tools">
+  <div class="view-switch" role="group" aria-label="Présentation">
+    <button class="button-secondary" type="button" id="view-tiles" aria-pressed="true">Tuiles</button>
+    <button class="button-secondary" type="button" id="view-rows" aria-pressed="false">Liste</button>
+  </div>
+</div>
+<div class="pf-share" id="partage" role="region" aria-label="Favoris partagés" hidden></div>
+<div id="recents" role="group" aria-label="Récemment utilisés" hidden></div>
+<div class="folders" id="folders" role="group" aria-label="Catégories" hidden></div>
+<div class="pf-crumb" id="crumb" hidden><button class="button-secondary pf-home" type="button" id="back" aria-label="Retour aux catégories" title="Retour aux catégories"></button><h2 id="crumb-title"></h2><button class="button-secondary" type="button" id="share" hidden>Copier le lien</button></div>
+<div class="pf-sharebox" id="share-box" role="status" hidden></div>
+<div id="count" role="status" aria-live="polite"></div>
+<div class="workflow-grid tiles" id="list"></div>
 <div id="status" class="hint-text" role="status" aria-live="polite"></div>
-<footer class="pf-foot">Les cartes s'ouvrent dans un nouvel onglet. Vos dernières saisies sont gardées sur cet appareil uniquement. <a href="#" id="forget">Oublier mes saisies</a><div id="limite" hidden></div><div id="visits" class="pf-visits"></div></footer>
+<footer class="pf-foot">Les résultats s'ouvrent dans un nouvel onglet. Vos dernières saisies sont gardées sur cet appareil uniquement. <a href="#" id="forget">Oublier mes saisies</a><div id="visits" class="pf-visits"></div></footer>
 </div>
 
 <script>
@@ -275,6 +396,8 @@
     if (active && active.card) active.card.classList.remove("is-active");
     active = { card: card, panel: card.querySelector(".pf-panel") };
     card.classList.add("is-active");
+    setOpen(card, true);
+    noteRecent(item.filename);
     busy("Lancement…");
     attempt(item, 0);
   }
@@ -331,7 +454,8 @@
   }
 
   // ── Catégories : puces de filtre (mêmes classes que le portail), mémorisées dans l'adresse (#categorie=…) ──
-  var filter = "all";
+  var filter = "home";                          // « home » : dossiers ; « all » : tous les outils ; sinon le nom d'une catégorie
+  var folded = false;                           // vrai quand il y a au moins deux catégories (sinon pas de dossiers)
 
   function hue(name) {                          // teinte stable calculée depuis le nom
     var h = 0;
@@ -339,44 +463,255 @@
     return h;
   }
 
-  function applyFilter() {
-    Array.prototype.forEach.call(document.querySelectorAll("#list .workflow-card"), function (card) {
-      var shown = filter === "all" || card.dataset.category === filter || (token && active && active.card === card);
-      card.hidden = !shown;                     // pendant un lancement, sa carte reste visible même si l'on change de filtre
-    });
-    Array.prototype.forEach.call(document.querySelectorAll("#category-bar button"), function (chip) {
-      chip.setAttribute("aria-pressed", String(chip.dataset.category === filter));
-    });
-    try { history.replaceState(null, "", filter === "all" ? location.pathname : "#categorie=" + encodeURIComponent(filter)); }
-    catch (error) { /* adresse non modifiable : sans importance */ }
+  var ITEMS = [];
+  function norm(text) { return String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(); }
+
+  function running(card) { return !!(token && active && active.card === card); }
+
+  function setOpen(card, open) {
+    card.classList.toggle("is-open", open);
+    card.querySelector(".pf-toggle").setAttribute("aria-expanded", String(open));
+    if (!open && !running(card)) {              // fiche refermée : on oublie son résultat, sauf lancement en cours
+      card.classList.remove("is-active");
+      if (active && active.card === card) { active.panel.textContent = ""; active = null; }
+    }
+  }
+  function toggleOpen(card) {
+    var open = !card.classList.contains("is-open");
+    if (!open && running(card)) return;         // un lancement est en cours : la fiche reste ouverte
+    if (open) Array.prototype.forEach.call(document.querySelectorAll("#list .workflow-card.is-open"), function (c) { if (c !== card) setOpen(c, false); });
+    setOpen(card, open);
+    if (open) card.scrollIntoView({ block: "nearest", behavior: window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }
 
+  // Favoris : mémorisés sur l'appareil seulement (noms de fichiers). Sans stockage disponible, ils durent le temps de la visite.
+  var FAVKEY = "fp-favoris", FAV = "\u0000favoris";          // FAV : valeur interne du filtre, jamais égale au nom d'une vraie catégorie
+  function loadFavs() {                                        // null si le stockage est indisponible (on garde alors la liste en mémoire)
+    try { var v = JSON.parse(localStorage.getItem(FAVKEY) || "[]"); return Array.isArray(v) ? v.filter(function (x) { return typeof x === "string"; }).slice(0, 100) : []; } catch (error) { return null; }
+  }
+  var favs = loadFavs() || [];
+  function syncFavs() { var v = loadFavs(); if (v) favs = v; }     // une modification faite dans un autre onglet ne doit pas être écrasée
+  function isFav(file) { return favs.indexOf(file) !== -1; }
+  function favFiles() { return favs.filter(function (f) { return cardOf(f); }); }     // les favoris dont l'outil n'existe plus sont ignorés
+  function starSvg(filled) {                                   // markup constant
+    return '<svg viewBox="0 0 24 24" fill="' + (filled ? "currentColor" : "none") + '" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS.star + '</svg>';
+  }
+  function paintFav(card) {
+    var on = isFav(card.dataset.file), button = card.querySelector(".pf-fav");
+    card.classList.toggle("is-fav", on);
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+    button.title = on ? "Retirer des favoris" : "Ajouter aux favoris";
+    button.querySelector(".pf-favicon").innerHTML = starSvg(on);
+  }
+  function saveFavs() { try { localStorage.setItem(FAVKEY, JSON.stringify(favs.slice(0, 100))); } catch (error) { /* stockage indisponible */ } }
+  function toggleFav(file) {
+    syncFavs();
+    var i = favs.indexOf(file);
+    if (i === -1) favs.unshift(file); else favs.splice(i, 1);
+    saveFavs();
+    var card = cardOf(file); if (card) paintFav(card);
+    renderFolders();
+    if (filter === FAV && !favFiles().length) filter = "home";   // dernier favori retiré : retour à l'accueil
+    applyFilter(false);
+  }
+
+  // Partage : #favoris=a.yaml,b.yaml (noms de fichiers encodés). Un lien reçu ne change rien sans accord : un bandeau propose d'ajouter
+  // les favoris (fusion, jamais de remplacement) ; seuls les outils qui existent dans ce portail sont retenus.
+  function parseShare() {
+    var m = location.hash.match(/^#favoris=(.*)$/);
+    if (!m) return null;
+    var out = [];
+    m[1].split(",").forEach(function (part) {
+      var f = ""; try { f = decodeURIComponent(part); } catch (error) { return; }
+      if (f && cardOf(f) && out.indexOf(f) === -1) out.push(f);
+    });
+    return out.slice(0, 100);
+  }
+  function titleOf(file) { var c = cardOf(file); return c ? c.querySelector(".pf-title").textContent : file; }
+  function plural(n, one, many) { return n + " " + (n > 1 ? many : one); }
+  function closeShare() { var box = $("partage"); box.hidden = true; box.textContent = ""; }
+  function shareButton(label, primary, onClick) {
+    var b = el("button", primary ? "button-primary" : "button-secondary", label); b.type = "button"; b.addEventListener("click", onClick); return b;
+  }
+  function showShare(files) {
+    var box = $("partage"), fresh = files.filter(function (f) { return !isFav(f); }), known = files.length - fresh.length;
+    box.textContent = ""; box.hidden = false;
+    var text = el("p"), actions = el("div", "pf-actions");
+    if (!files.length) {
+      text.textContent = "Ce lien ne contient aucun outil connu de ce portail.";
+      actions.appendChild(shareButton("Fermer", false, closeShare));
+    } else if (!fresh.length) {
+      text.textContent = (files.length > 1 ? "Ces " + files.length + " favoris sont déjà dans votre liste." : "Ce favori est déjà dans votre liste.");
+      actions.appendChild(shareButton("Fermer", false, closeShare));
+    } else {
+      text.textContent = "Ce lien partage " + plural(files.length, "favori", "favoris") + " : " + files.map(titleOf).join(", ") + "." + (known ? " " + plural(known, "est déjà chez vous", "sont déjà chez vous") + "." : "");
+      actions.appendChild(shareButton("Ajouter à mes favoris", true, function () { addShared(fresh); }));
+      actions.appendChild(shareButton("Ignorer", false, closeShare));
+    }
+    box.appendChild(text); box.appendChild(actions);
+    window.scrollTo(0, 0);
+  }
+  function addShared(fresh) {
+    syncFavs();
+    fresh.slice().reverse().forEach(function (f) { if (!isFav(f)) favs.unshift(f); });      // l'ordre du lien est conservé, les nouveaux passent devant
+    saveFavs();
+    Array.prototype.forEach.call(document.querySelectorAll("#list .workflow-card"), paintFav);
+    renderFolders();
+    var box = $("partage"); box.textContent = "";
+    var text = el("p", null, plural(fresh.length, "favori ajouté", "favoris ajoutés") + "."), actions = el("div", "pf-actions");
+    actions.appendChild(shareButton("Voir mes favoris", true, function () { closeShare(); filter = folded ? FAV : "all"; applyFilter(true); window.scrollTo(0, 0); }));
+    actions.appendChild(shareButton("Fermer", false, closeShare));
+    box.appendChild(text); box.appendChild(actions);
+  }
+  function maybeImport() {                                      // à appeler avant que applyFilter ne réécrive l'adresse
+    var files = parseShare();
+    if (files === null) return;
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (error) { /* adresse non modifiable */ }
+    showShare(files);
+  }
+  window.addEventListener("storage", function (event) {          // favoris modifiés dans un autre onglet : on met l'affichage à jour
+    if (event.key !== FAVKEY && event.key !== null) return;
+    syncFavs();
+    Array.prototype.forEach.call(document.querySelectorAll("#list .workflow-card"), paintFav);
+    renderFolders();
+    if (filter === FAV && !favFiles().length) filter = "home";
+    applyFilter(false);
+  });
+  $("share").addEventListener("click", function () {
+    var files = favFiles(); if (!files.length) return;
+    var url = location.href.split("#")[0] + "#favoris=" + files.map(encodeURIComponent).join(","), box = $("share-box");
+    function show(copied) {
+      box.textContent = ""; box.hidden = false;
+      box.appendChild(el("p", null, copied ? "Lien copié. Ouvrez-le sur un autre appareil pour proposer d'ajouter ces favoris." : "Copiez ce lien, puis ouvrez-le sur un autre appareil pour proposer d'ajouter ces favoris."));
+      var input = el("input"); input.type = "text"; input.readOnly = true; input.value = url; input.setAttribute("aria-label", "Lien de partage de vos favoris");
+      input.addEventListener("focus", function () { input.select(); });
+      box.appendChild(input);
+      if (!copied) { input.focus(); input.select(); }
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(url).then(function () { show(true); }, function () { show(false); }); return; }
+    } catch (error) { /* presse-papiers indisponible */ }
+    show(false);
+  });
+
+  // Outils utilisés récemment : mémorisés sur l'appareil seulement (noms de fichiers, 4 au plus).
+  var RECENT = "fp-recents";
+  function readRecents() { try { var v = JSON.parse(localStorage.getItem(RECENT) || "[]"); return Array.isArray(v) ? v.filter(function (x) { return typeof x === "string"; }) : []; } catch (error) { return []; } }
+  function noteRecent(file) {
+    var list = readRecents().filter(function (f) { return f !== file; });
+    list.unshift(file);
+    try { localStorage.setItem(RECENT, JSON.stringify(list.slice(0, 4))); } catch (error) { /* stockage indisponible */ }
+    renderRecents();
+  }
+  function cardOf(file) {
+    var found = null;
+    Array.prototype.forEach.call(document.querySelectorAll("#list .workflow-card"), function (c) { if (c.dataset.file === file) found = c; });
+    return found;
+  }
+  function renderRecents() {
+    var box = $("recents");
+    box.textContent = "";
+    var files = readRecents().filter(function (f) { return cardOf(f); });
+    if (!files.length) { box.dataset.empty = "1"; box.hidden = true; return; }
+    delete box.dataset.empty;
+    box.appendChild(el("span", "recent-label", "Récemment utilisés"));
+    files.forEach(function (file) {
+      var card = cardOf(file);
+      var chip = el("button", "button-secondary", card.querySelector(".pf-title").textContent);
+      chip.type = "button";
+      chip.addEventListener("click", function () {
+        filter = folded ? card.dataset.category : "all"; applyFilter(true);
+        if (!card.classList.contains("is-open")) toggleOpen(card); else card.scrollIntoView({ block: "nearest" });
+        card.querySelector(".pf-toggle").focus();
+      });
+      box.appendChild(chip);
+    });
+    box.hidden = folded && filter !== "home";
+  }
+
+  function setView(view) {
+    var list = $("list");
+    list.classList.toggle("tiles", view === "tiles");
+    list.classList.toggle("rows", view === "rows");
+    $("folders").classList.toggle("rows", view === "rows");
+    $("view-tiles").setAttribute("aria-pressed", String(view === "tiles"));
+    $("view-rows").setAttribute("aria-pressed", String(view === "rows"));
+    try { localStorage.setItem("fp-vue", view); } catch (error) { /* stockage indisponible */ }
+  }
+  $("view-tiles").addEventListener("click", function () { setView("tiles"); });
+  $("view-rows").addEventListener("click", function () { setView("rows"); });
+  try { setView(localStorage.getItem("fp-vue") === "rows" ? "rows" : "tiles"); } catch (error) { setView("tiles"); }
+
+  $("back").addEventListener("click", function () { filter = "home"; applyFilter(true); window.scrollTo(0, 0); });
+  window.addEventListener("popstate", function () { maybeImport(); filter = readHash(); applyFilter(false); });
+
+  function readHash() {
+    if (!folded) return "all";
+    if (location.hash === "#tous") return "all";
+    if (location.hash === "#favoris") return favFiles().length ? FAV : "home";
+    var wanted = "";
+    try { wanted = decodeURIComponent((location.hash.match(/^#categorie=(.+)$/) || [])[1] || ""); } catch (error) { wanted = ""; }
+    return FOLDERS.indexOf(wanted) !== -1 ? wanted : "home";
+  }
+
+  function applyFilter(push) {
+    var home = folded && filter === "home";               // accueil : les dossiers seulement
+    var shown = 0;
+    Array.prototype.forEach.call(document.querySelectorAll("#list .workflow-card"), function (card) {
+      var match = !home && (filter === "all" || (filter === FAV ? isFav(card.dataset.file) : card.dataset.category === filter));
+      card.hidden = !(match || running(card));  // pendant un lancement, sa fiche reste visible même si l'on change de page
+      if (match) shown++;
+    });
+    $("folders").hidden = !home;
+    $("share").hidden = filter !== FAV;
+    if (filter !== FAV) { $("share-box").hidden = true; $("share-box").textContent = ""; }
+    $("crumb").hidden = !folded || home;
+    $("crumb-title").textContent = filter === "all" ? "Tous les outils" : filter === FAV ? "Favoris" : filter;
+    $("count").textContent = !ITEMS.length ? "" : home ? FOLDERS.length + " catégories, " + ITEMS.length + (ITEMS.length > 1 ? " outils" : " outil")
+      : shown ? shown + (shown > 1 ? " outils" : " outil") : "Aucun outil";
+    $("recents").hidden = !!$("recents").dataset.empty || (!home && folded);
+    var url = !folded || filter === "home" ? location.pathname + location.search : filter === "all" ? "#tous" : filter === FAV ? "#favoris" : "#categorie=" + encodeURIComponent(filter);
+    try {
+      if (push && url !== (location.hash || location.pathname + location.search)) history.pushState(null, "", url);   // le bouton « retour » du téléphone revient aux dossiers
+      else history.replaceState(null, "", url);
+    } catch (error) { /* adresse non modifiable : sans importance */ }
+  }
+
+  var FOLDERS = [], COUNTS = {};
+  function renderFolders() {
+    if (!folded) return;
+    var box = $("folders"), nf = favFiles().length, entries = [];
+    box.textContent = "";
+    if (nf) entries.push([FAV, "Favoris", nf, "star"]);
+    entries.push(["all", "Tous les outils", ITEMS.length, "grid"]);
+    FOLDERS.forEach(function (n) { entries.push([n, n, COUNTS[n], CATEGORY_ICON[norm(n)] || "file"]); });
+    entries.forEach(function (entry) {
+      var button = el("button", "folder"); button.type = "button";
+      var icon = el("span", "pf-icon"); icon.setAttribute("aria-hidden", "true");
+      icon.innerHTML = iconSvg(entry[3]);                    // markup constant, voir ICONS
+      if (entry[0] === FAV) icon.style.setProperty("--cat-hue", 42); else if (entry[0] !== "all") icon.style.setProperty("--cat-hue", hue(entry[0]));
+      button.appendChild(icon);
+      button.appendChild(el("span", "folder-name", entry[1]));
+      button.appendChild(el("span", "folder-count", entry[2] + (entry[2] > 1 ? " outils" : " outil")));
+      button.addEventListener("click", function () { filter = entry[0]; applyFilter(true); window.scrollTo(0, 0); });
+      box.appendChild(button);
+    });
+  }
   function buildFilters(items) {
+    maybeImport();
     var names = [], counts = {};
     items.forEach(function (item) {
       if (!counts[item.category]) { counts[item.category] = 0; names.push(item.category); }
       counts[item.category]++;
     });
-    var bar = $("category-bar");
-    bar.textContent = "";
-    if (names.length < 2) { bar.hidden = true; return; }     // une seule catégorie : rien à filtrer
-    var wanted = "";
-    try { wanted = decodeURIComponent((location.hash.match(/^#categorie=(.+)$/) || [])[1] || ""); } catch (error) { wanted = ""; }
-    if (names.indexOf(wanted) !== -1) filter = wanted;
-    [["all", "Tous", items.length]].concat(names.map(function (n) { return [n, n, counts[n]]; })).forEach(function (entry) {
-      var chip = el("button", "button-secondary category-chip");
-      chip.type = "button"; chip.dataset.category = entry[0];
-      if (entry[0] !== "all") {
-        chip.style.setProperty("--cat-hue", hue(entry[0]));
-        chip.appendChild(el("i", "category-dot"));
-      }
-      chip.appendChild(document.createTextNode(entry[1] + " "));
-      chip.appendChild(el("span", "category-count", String(entry[2])));
-      chip.addEventListener("click", function () { filter = entry[0]; applyFilter(); });
-      bar.appendChild(chip);
-    });
-    bar.hidden = false;
-    applyFilter();
+    FOLDERS = names;
+    COUNTS = counts;
+    $("back").innerHTML = iconSvg("home");                  // markup constant, voir ICONS
+    folded = names.length >= 2;                              // une seule catégorie : pas de dossiers, on montre les outils
+    if (!folded) { filter = "all"; applyFilter(false); return; }
+    renderFolders();
+    filter = readHash();
+    applyFilter(false);
   }
 
   $("forget").addEventListener("click", function (event) {
@@ -387,8 +722,6 @@
     } catch (error) { /* rien à effacer */ }
     event.target.textContent = "Saisies oubliées ✓";
   });
-
-  var PIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
 
   // ── « Ma position » : carte locale, sans serveur. Le navigateur demande l'autorisation, la position reste dans la page. ──
   var LOCAL_POSITION = { filename: "__ma-position", local: true, title: "Ma position",
@@ -448,14 +781,62 @@
     }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
   }
 
+
+  // ── Icônes : jeu fixe de pictogrammes (traits, 24×24), choisi d'après le titre puis la catégorie. Le markup est constant :
+  //    aucun texte venu du serveur n'entre dans le SVG. Un champ « icon » renvoyé par le serveur est pris en compte s'il porte un nom connu.
+  var ICONS = {
+    compass: '<circle cx="12" cy="12" r="10"/><path d="M16.2 7.8l-2.1 6.3-6.3 2.1 2.1-6.3z"/>',
+    pulse: '<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/><path d="M3.2 12h6.3l.5-1 2 4.5 2-7 1.5 3.5h5.3"/>',
+    scale: '<path d="M12 3v18"/><path d="M5 7h14"/><path d="M5 7l-3 8a3.5 3.5 0 0 0 6 0z"/><path d="M19 7l-3 8a3.5 3.5 0 0 0 6 0z"/><path d="M8 21h8"/>',
+    chef: '<path d="M17 21a1 1 0 0 0 1-1v-5.4c0-.5.3-.800.7-1a4 4 0 0 0-2.1-7.6 5 5 0 0 0-9.2 0 4 4 0 0 0-2.1 7.6c.400.2.700.5.700 1V20a1 1 0 0 0 1 1z"/><path d="M6 17h12"/>',
+    wifi: '<path d="M5 12.6a11 11 0 0 1 14 0"/><path d="M1.4 9a16 16 0 0 1 21.2 0"/><path d="M8.5 16.1a6 6 0 0 1 7 0"/><path d="M12 20h.01"/>',
+    barcode: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 8v8M12 8v8M16 8v8"/>',
+    tv: '<rect x="2" y="7" width="20" height="13" rx="2"/><path d="M17 2l-5 5-5-5"/>',
+    radar: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/><path d="M12 12l6-6"/>',
+    pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>',
+    calc: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8"/><path d="M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/>',
+    coins: '<circle cx="12" cy="12" r="10"/><path d="M15 9.5A4 4 0 1 0 15 14.5"/><path d="M7 11h6M7 13.5h6"/>',
+    moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/>',
+    cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"/>',
+    camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+    image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>',
+    heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21.2l7.8-7.8 1.1-1.1a5.5 5.5 0 0 0 0-7.8z"/>',
+    car: '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/><path d="M9.5 17h5M3 12h18"/>',
+    utensils: '<path d="M3 2v7a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6a2 2 0 0 0 2 2h3zm0 0v7"/>',
+    wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/>',
+    globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20z"/>',
+    star: '<path d="M12 2.800l2.900 6 6.500.900-4.700 4.600 1.100 6.500L12 17.700l-5.800 3.100 1.100-6.500L2.600 9.700l6.500-.9z"/>',
+    home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
+    game: '<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 10.5v4M5 12.5h4"/><path d="M16 11.5h.01M18.5 13.5h.01"/>',
+    star: '<path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.9L12 17.8 5.8 21.1 7 14.2 2 9.3l6.9-1z"/>',
+    file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/>',
+    grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+    calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>'
+  };
+  var ICON_RULES = [
+    [/scann\w*.*(reseau|appareil)|appareils? (du|connect)/, "radar"], [/boussole|\bcap\b|orientation/, "compass"],
+    [/pouls|cardiaque|battement/, "pulse"], [/\bimc\b|masse corporelle|corpulence/, "scale"],
+    [/recette|marmiton|cuisin|ingredient/, "chef"], [/code.?barre|qr.?code|ean/, "barcode"],
+    [/telecommande|freebox|television|\btele\b/, "tv"], [/reseau|wifi|connexion|en ligne/, "wifi"],
+    [/pret|mensualite|credit|salaire|impot|epargne|budget|euro/, "coins"], [/calcul|convert|conversion/, "calc"],
+    [/etoile|constellation|astronom|lune|ciel/, "moon"], [/meteo|pluie|orage|climat/, "cloud"],
+    [/retouche|image|photo/, "image"], [/camera/, "camera"], [/departement|commune|adresse|carte|position|gps|lieu/, "pin"],
+    [/jeu|quiz|devinette/, "game"], [/date|calendrier|jour/, "calendar"], [/logement|immobilier|maison/, "home"]
+  ];
+  var CATEGORY_ICON = { "sante": "heart", "transports": "car", "cuisine": "utensils", "outils du quotidien": "wrench", "donnees ouvertes": "globe",
+                        "argent et calculs": "coins", "immobilier et territoire": "home", "jeux": "game", "demo": "star", "cartes et territoire": "pin" };
+  function iconName(item, title, category) {
+    if (item && typeof item.icon === "string" && ICONS[item.icon]) return item.icon;
+    var text = norm(title + " " + (item.summary || "")), name = "";
+    ICON_RULES.some(function (rule) { if (rule[0].test(text)) { name = rule[1]; return true; } return false; });
+    return name || CATEGORY_ICON[norm(category)] || "file";
+  }
+  function iconSvg(name) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || ICONS.file) + '</svg>';
+  }
+
   fetch("/api/public/workflows").then(function (r) { return r.json(); }).then(function (data) {
     var list = $("list");
-    var perHour = parseInt(data.per_hour, 10);       // plafond réglé par FLOWPORTAL_PUBLIC_PER_HOUR : le texte reste toujours juste
-    if (perHour > 0 && perHour < 100000) {
-      $("limite").textContent = "Pour que l'outil reste gratuit pour tous, il est limité à " + perHour +
-        (perHour > 1 ? " lancements" : " lancement") + " par heure et par personne.";
-      $("limite").hidden = false;
-    }
     var items = (data.workflows || []).concat([LOCAL_POSITION]);
     if (!items.length) {
       var empty = document.createElement("div");
@@ -464,26 +845,47 @@
       list.appendChild(empty);
       return;
     }
-    items.forEach(function (item) {
+    ITEMS = items;
+    items.forEach(function (item, index) {
       var card = el("div", "workflow-card");
       card.dataset.category = item.category || "Autres";
       card.dataset.file = item.filename;
-      var pill = el("span", "category-label", card.dataset.category);
-      pill.style.setProperty("--cat-hue", hue(card.dataset.category));
-      var head = el("div", "pf-head");
-      var icon = el("span", "pf-icon"); icon.innerHTML = PIN;          // SVG constant, aucun texte externe
       var title = String(item.title || ""); title = title.charAt(0).toUpperCase() + title.slice(1);
-      head.appendChild(icon); head.appendChild(el("h3", "", title));
+      card.style.setProperty("--cat-hue", hue(card.dataset.category));
+      var detailId = "detail-" + index;
+      var heading = el("h3", "pf-h");
+      var toggle = el("button", "pf-toggle"); toggle.type = "button";
+      toggle.setAttribute("aria-expanded", "false"); toggle.setAttribute("aria-controls", detailId);
+      var icon = el("span", "pf-icon"); icon.setAttribute("aria-hidden", "true");
+      icon.innerHTML = iconSvg(iconName(item, title, card.dataset.category));          // markup constant, voir ICONS
+      var text = el("span", "pf-text");
+      text.appendChild(el("span", "pf-title", title)); text.appendChild(el("span", "pf-sub", item.summary || ""));
+      var pill = el("span", "category-label", card.dataset.category);
+      var star = el("span", "pf-star"); star.innerHTML = starSvg(true); star.appendChild(el("span", "pf-sr", "Favori"));
+      toggle.appendChild(icon); toggle.appendChild(text); toggle.appendChild(pill); toggle.appendChild(star);
+      toggle.addEventListener("click", function () { toggleOpen(card); });
+      heading.appendChild(toggle);
+      var detail = el("div", "pf-detail"); detail.id = detailId;
       var footer = el("div", "card-footer");
       var button = el("button", "button-primary launch", "Lancer"); button.type = "button";
-      button.addEventListener("click", function () { if (item.local) locate(card); else start(item, card); });
+      button.addEventListener("click", function () {
+        setOpen(card, true);
+        if (item.local) { noteRecent(item.filename); locate(card); } else start(item, card);
+      });
       if (item.local) button.textContent = "Obtenir ma position";
       footer.appendChild(button);
-      var area = el("div", "pf-panel");
-      card.appendChild(pill); card.appendChild(head); card.appendChild(el("p", "", item.summary || ""));
-      card.appendChild(footer); card.appendChild(area);
+      var favButton = el("button", "button-secondary pf-fav"); favButton.type = "button";
+      favButton.setAttribute("aria-label", "Favori : " + title);
+      favButton.appendChild(el("span", "pf-favicon")); favButton.appendChild(el("span", null, "Favori"));
+      favButton.addEventListener("click", function () { toggleFav(item.filename); });
+      footer.appendChild(favButton);
+      detail.appendChild(el("p", "pf-full", item.summary || ""));
+      detail.appendChild(footer); detail.appendChild(el("div", "pf-panel"));
+      card.appendChild(heading); card.appendChild(detail);
       list.appendChild(card);
+      paintFav(card);
     });
+    renderRecents();
     buildFilters(items);
   }).catch(function () { say("Impossible de charger la liste.", true); });
 })();

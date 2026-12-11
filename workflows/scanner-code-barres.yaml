@@ -1,0 +1,210 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Scanner de code-barres"
+category: Outils du quotidien
+description: >-
+  Lit les codes-barres avec la caméra du téléphone ou de l'ordinateur (EAN-13, EAN-8, UPC, Code 128, QR code…) grâce
+  à la lecture intégrée du navigateur (Chrome ; absente sur iPhone et Firefox). Vérifie la somme de contrôle des
+  numéros de produits, copie le code, propose des liens Open Food Facts et une recherche web, garde un historique et
+  permet de saisir le numéro à la main (vérifié de la même façon). Aucune image n'est enregistrée ni envoyée, aucune
+  clé, aucun agent. Sur la page publique, la caméra exige le correctif serveur « caméra » (marqueur
+  flowportal:camera, voir patch_api.py) ; en local, elle fonctionne directement.
+
+steps:
+
+  - id: modele
+    type: file_write
+    description: "Écriture de la page"
+    path: output/{{run_id}}/codebarres.html
+    content: |
+      <!DOCTYPE html>
+      <html lang="fr">
+      <!-- flowportal:camera -->
+      <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Scanner de code-barres</title>
+      <style>
+        :root { color-scheme: light dark; --bg:#f4f5f2; --carte:#fff; --texte:#1c211a; --doux:#566052; --bord:#cfd6ca; --accent:#1f6b3a; --accent-texte:#fff; --ko:#b3261e; --focus:#0b57d0; }
+        @media (prefers-color-scheme: dark) { :root { --bg:#12160f; --carte:#1b2118; --texte:#eef3ea; --doux:#b4bfae; --bord:#3b4636; --accent:#7fd69b; --accent-texte:#0c2a17; --ko:#ff9b92; --focus:#8ab4ff; } }
+        * { box-sizing:border-box; }
+        body { margin:0; background:var(--bg); color:var(--texte); font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; padding:18px 14px 40px; }
+        [hidden] { display:none !important; }
+        main { max-width:34rem; margin:0 auto; }
+        h1 { font-size:1.6rem; line-height:1.2; margin:0 0 12px; }
+        h2 { font-size:1.1rem; margin:0 0 8px; }
+        .carte { background:var(--carte); border:1px solid var(--bord); border-radius:14px; padding:16px; margin:0 0 14px; }
+        .visee { position:relative; background:#000; border-radius:12px; overflow:hidden; aspect-ratio:4/3; }
+        #v { width:100%; height:100%; object-fit:cover; display:block; }
+        .cadre { position:absolute; inset:22% 10%; border:3px solid rgba(255,255,255,.85); border-radius:12px; box-shadow:0 0 0 999px rgba(0,0,0,.35); pointer-events:none; }
+        #etat { margin:10px 0 0; font-weight:600; min-height:3em; }
+        #etat.ko { color:var(--ko); }
+        .actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:10px; }
+        button, .lien { font:inherit; font-weight:700; border-radius:12px; padding:10px 18px; cursor:pointer; border:2px solid var(--accent); background:transparent; color:var(--texte); text-decoration:none; display:inline-block; }
+        button.plein { background:var(--accent); color:var(--accent-texte); }
+        button:disabled { opacity:.55; cursor:default; }
+        #code { font-size:1.6rem; font-weight:800; word-break:break-all; font-variant-numeric:tabular-nums; margin:0 0 4px; }
+        .type { color:var(--doux); margin:0 0 10px; }
+        form { display:flex; gap:8px; flex-wrap:wrap; } label { display:block; width:100%; font-weight:600; }
+        input[type=text] { flex:1 1 12rem; font:inherit; padding:10px 12px; border-radius:10px; border:2px solid var(--bord); background:var(--bg); color:var(--texte); }
+        ul { margin:0; padding:0; list-style:none; } li { padding:6px 0; border-top:1px solid var(--bord); display:flex; justify-content:space-between; gap:10px; word-break:break-all; font-variant-numeric:tabular-nums; }
+        li button { padding:2px 10px; font-size:.9rem; }
+        .vide, .note { color:var(--doux); font-size:.92rem; margin:0; }
+        :focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+      </style>
+      </head>
+      <body>
+      <main>
+        <h1>Scanner de code-barres</h1>
+        <section class="carte" aria-label="Caméra">
+          <div class="visee" id="zone" hidden><video id="v" playsinline muted></video><div class="cadre"></div></div>
+          <p id="etat" role="status">Touchez « Lancer le scan », autorisez la caméra, puis placez le code dans le cadre.</p>
+          <div class="actions">
+            <button id="go" class="plein" type="button">Lancer le scan</button>
+            <button id="stop" type="button" hidden>Arrêter</button>
+            <button id="lampe" type="button" hidden aria-pressed="false">Lampe</button>
+          </div>
+        </section>
+        <section class="carte" id="res" aria-live="polite" hidden>
+          <h2>Dernier code lu</h2>
+          <p id="code"></p><p class="type" id="type"></p>
+          <div class="actions">
+            <button id="copier" type="button">Copier</button>
+            <a class="lien" id="off" target="_blank" rel="noopener noreferrer" hidden>Voir sur Open Food Facts</a>
+            <a class="lien" id="web" target="_blank" rel="noopener noreferrer" hidden>Chercher sur le web</a>
+          </div>
+        </section>
+        <section class="carte">
+          <h2>Saisir un code à la main</h2>
+          <form id="form"><label for="saisie">Numéro sous les barres (8, 12, 13 ou 14 chiffres)</label><input type="text" id="saisie" inputmode="numeric" autocomplete="off"><button type="submit" class="plein">Vérifier</button></form>
+          <p class="note" id="retour" role="status" style="margin-top:8px"></p>
+        </section>
+        <section class="carte"><h2>Historique</h2><p class="vide" id="vide">Aucun code pour l'instant.</p><ul id="hist"></ul></section>
+        <p class="note">La caméra sert uniquement à lire le code, sur votre appareil : aucune image n'est enregistrée ni envoyée. La lecture automatique demande Chrome (Android ou ordinateur) ; sur iPhone et Firefox, saisissez le numéro à la main. Les liens ouvrent un site externe avec le numéro du code ; la page elle-même n'envoie rien. Un code lu peut être faux : pour un produit, vérifiez le nom affiché sur Open Food Facts.</p>
+      </main>
+      <script>
+      (function () {
+        "use strict";
+        function $(i) { return document.getElementById(i); }
+        var video = $("v"), flux = null, detecteur = null, actif = false, planif = null, dernier = "", vu = 0, ts = 0, derniereLecture = 0, lampeOn = false, historique = [];
+        var NOMS = { ean_13: "EAN-13", ean_8: "EAN-8", upc_a: "UPC-A", upc_e: "UPC-E", code_128: "Code 128", code_39: "Code 39", code_93: "Code 93", itf: "ITF", qr_code: "QR code", data_matrix: "Data Matrix", codabar: "Codabar", pdf417: "PDF417", aztec: "Aztec" };
+        function dire(t, ko) { $("etat").textContent = t; $("etat").className = ko ? "ko" : ""; }
+        // somme de contrôle GS1 (EAN-8, UPC-A, EAN-13, ITF-14)
+        function cleValide(c) {
+          if (!/^\d+$/.test(c) || [8, 12, 13, 14].indexOf(c.length) < 0) return false;
+          var s = 0, i, n = c.length - 1;
+          for (i = 0; i < n; i++) s += +c[n - 1 - i] * (i % 2 === 0 ? 3 : 1);
+          return (10 - s % 10) % 10 === +c[n];
+        }
+        function typeNumerique(c) { return { 8: "EAN-8", 12: "UPC-A", 13: "EAN-13", 14: "ITF-14 / GTIN-14" }[c.length]; }
+        function afficher(code, type, validee) {
+          $("res").hidden = false; $("code").textContent = code;
+          $("type").textContent = (NOMS[type] || type || "Code") + (validee === true ? " · numéro valide" : validee === false ? " · somme de contrôle incorrecte : relisez" : "");
+          var num = /^\d{8,14}$/.test(code) && cleValide(code);
+          $("off").hidden = !num; $("web").hidden = !num;
+          if (num) { $("off").href = "https://world.openfoodfacts.org/product/" + code; $("web").href = "https://duckduckgo.com/?q=" + encodeURIComponent(code); }
+          if (!historique.length || historique[0] !== code) { historique.unshift(code); historique = historique.slice(0, 15); dessiner(); }
+          if (navigator.vibrate) { try { navigator.vibrate(60); } catch (e) { /* rien */ } }
+        }
+        function dessiner() {
+          $("vide").hidden = historique.length > 0; $("hist").textContent = "";
+          historique.forEach(function (c) {
+            var li = document.createElement("li"), t = document.createElement("span"), b = document.createElement("button");
+            t.textContent = c; b.type = "button"; b.textContent = "Afficher";
+            b.addEventListener("click", function () { afficher(c, /^\d+$/.test(c) ? "" : "", /^\d+$/.test(c) && [8, 12, 13, 14].indexOf(c.length) >= 0 ? cleValide(c) : null); });
+            li.appendChild(t); li.appendChild(b); $("hist").appendChild(li);
+          });
+        }
+        function copier() {
+          var t = $("code").textContent;
+          function repli() { var a = document.createElement("textarea"); a.value = t; document.body.appendChild(a); a.select(); var ok = false; try { ok = document.execCommand("copy"); } catch (e) { /* rien */ } document.body.removeChild(a); dire(ok ? "Code copié." : "Copie impossible : sélectionnez le code à la main.", !ok); }
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function () { dire("Code copié.", false); }, repli); else repli();
+        }
+        function lecture(r) {
+          var code = r.rawValue || "", num = /^\d+$/.test(code) && [8, 12, 13, 14].indexOf(code.length) >= 0, linéaire = r.format !== "qr_code" && r.format !== "data_matrix" && r.format !== "aztec" && r.format !== "pdf417";
+          if (!code) return;
+          if (num && !cleValide(code)) return;               // lecture bruitée : on ignore
+          if (linéaire && !num) { if (code !== dernier) { dernier = code; vu = 1; return; } vu++; if (vu < 2) return; } // codes à texte libre : confirmés par 2 lectures
+          var maintenant = Date.now();
+          if (code === $("code").textContent && maintenant - derniereLecture < 3000) { derniereLecture = maintenant; return; }
+          derniereLecture = maintenant; afficher(code, r.format, num ? true : null);
+          dire("Code lu : " + code + ". Placez un autre code dans le cadre pour continuer.", false);
+        }
+        function boucle() {
+          if (!actif) return;
+          var t = performance.now();
+          if (t - ts > 120 && video.readyState >= 2) {
+            ts = t;
+            detecteur.detect(video).then(function (rs) { if (rs && rs.length) lecture(rs[0]); }, function () { /* image non lisible */ });
+          }
+          planifier();
+        }
+        function planifier() { planif = requestAnimationFrame(boucle); }
+        function arreter() {
+          actif = false; if (planif) cancelAnimationFrame(planif);
+          if (flux) { flux.getTracks().forEach(function (p) { p.stop(); }); flux = null; }
+          video.srcObject = null; $("zone").hidden = true; $("go").hidden = false; $("stop").hidden = true; $("lampe").hidden = true; lampeOn = false; $("lampe").setAttribute("aria-pressed", "false");
+        }
+        function lampe() {
+          var p = flux && flux.getVideoTracks()[0]; if (!p) return;
+          lampeOn = !lampeOn;
+          p.applyConstraints({ advanced: [{ torch: lampeOn }] }).then(function () { $("lampe").setAttribute("aria-pressed", String(lampeOn)); }, function () { lampeOn = false; dire("La lampe ne peut pas être allumée sur cet appareil.", true); });
+        }
+        function demarrer() {
+          if (!("BarcodeDetector" in window)) { dire("Ce navigateur ne sait pas lire les codes-barres. Utilisez Chrome sur Android ou sur ordinateur, ou saisissez le numéro ci-dessous.", true); return; }
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { dire("La caméra n'est pas disponible dans cette page (il faut une connexion https ou le réseau local).", true); return; }
+          $("go").disabled = true; dire("Autorisation de la caméra…", false);
+          var pf = window.BarcodeDetector.getSupportedFormats ? window.BarcodeDetector.getSupportedFormats() : Promise.resolve([]);
+          pf.then(function (f) { detecteur = f && f.length ? new window.BarcodeDetector({ formats: f }) : new window.BarcodeDetector(); })
+            .then(function () { return navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); })
+            .then(function (s) { flux = s; video.srcObject = s; $("zone").hidden = false; return video.play(); })
+            .then(function () {
+              actif = true; $("go").disabled = false; $("go").hidden = true; $("stop").hidden = false;
+              var c = flux.getVideoTracks()[0].getCapabilities ? flux.getVideoTracks()[0].getCapabilities() : null; $("lampe").hidden = !(c && c.torch);
+              dire("Placez le code dans le cadre, à 10-20 cm, bien éclairé.", false); planifier();
+            })
+            .catch(function (e) {
+              arreter(); $("go").disabled = false; var n = e && e.name;
+              dire(n === "NotAllowedError" || n === "SecurityError" ? "L'accès à la caméra est refusé. Autorisez-le dans les réglages du navigateur, ou saisissez le numéro ci-dessous." : n === "NotFoundError" ? "Aucune caméra n'a été trouvée sur cet appareil." : "La caméra ne peut pas démarrer (" + (n || "erreur") + ").", true);
+            });
+        }
+        $("go").addEventListener("click", demarrer);
+        $("stop").addEventListener("click", function () { arreter(); dire("Scan arrêté.", false); });
+        $("lampe").addEventListener("click", lampe);
+        $("copier").addEventListener("click", copier);
+        $("form").addEventListener("submit", function (e) {
+          e.preventDefault();
+          var c = $("saisie").value.replace(/[\s-]/g, "");
+          if (!/^\d+$/.test(c)) { $("retour").textContent = "Saisissez uniquement des chiffres."; return; }
+          if ([8, 12, 13, 14].indexOf(c.length) < 0) { $("retour").textContent = "Un code-barres de produit a 8, 12, 13 ou 14 chiffres ; vous en avez saisi " + c.length + "."; return; }
+          if (!cleValide(c)) { $("retour").textContent = "Ce numéro n'est pas valide (le dernier chiffre de contrôle ne correspond pas). Vérifiez chaque chiffre."; return; }
+          $("retour").textContent = "Numéro valide (" + typeNumerique(c) + ")."; afficher(c, c.length === 13 ? "ean_13" : c.length === 8 ? "ean_8" : c.length === 12 ? "upc_a" : "itf", true);
+        });
+        window.addEventListener("pagehide", arreter);
+      })();
+      </script>
+      </body>
+      </html>
+
+  - id: page
+    type: python
+    description: "Ouverture de la page"
+    code: |
+      import os, pathlib, secrets, shutil, webbrowser
+
+      page = "output/{{run_id}}/codebarres.html"
+      base = (os.environ.get("FLOWPORTAL_PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+      if base.startswith("https://"):
+          page_id = secrets.token_urlsafe(16)
+          dossier = pathlib.Path("tmp/public/pages")
+          dossier.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(page, dossier / (page_id + ".html"))
+          print("FLOWPORTAL_OPEN=" + base + "/api/public/page/" + page_id)
+      else:
+          print("FLOWPORTAL_OPEN=" + page)
+          if not webbrowser.open_new_tab(pathlib.Path(page).resolve().as_uri()):
+              print("Scanner de code-barres : " + page)
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Scanner de code-barres ouvert"

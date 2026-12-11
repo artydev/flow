@@ -350,9 +350,20 @@ def _add_public_routes(api: FastAPI, public) -> None:
         csp = ("sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; "
                "script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
                "form-action 'none'; frame-ancestors 'none'")
+        extra = {}
+        try:
+            with open(target, "rb") as f:
+                head = f.read(2048)
+        except OSError:
+            head = b""
+        if b"<!-- flowportal:camera -->" in head:  # la caméra est refusée dans un bac à sable (origine opaque) : cette page n'en a pas
+            connect = " connect-src https://world.openfoodfacts.org;" if b"<!-- flowportal:openfoodfacts -->" in head else ""
+            csp = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; "
+                   "media-src blob:;" + connect + " base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            extra = {"Permissions-Policy": "camera=(self)"}
         return FileResponse(target, media_type="text/html; charset=utf-8",
                             headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
-                                     "Referrer-Policy": "no-referrer", "Content-Security-Policy": csp})
+                                     "Referrer-Policy": "no-referrer", "Content-Security-Policy": csp, **extra})
 
     # ── éditeur d'images public : la session est l'identifiant aléatoire de l'URL (créée par un workflow) ──
     editor_headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}

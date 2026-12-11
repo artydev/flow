@@ -9,3 +9,4 @@ docs
 tests
 *.bat
 build
+.env*

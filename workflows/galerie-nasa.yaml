@@ -1,0 +1,256 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Galerie NASA"
+category: Outils du quotidien
+description: >-
+  Galerie d'images de la bibliothèque d'images et de vidéos de la NASA : saisissez un mot-clé (Saturne, Webb, Apollo 11,
+  aurore…) et obtenez jusqu'à 12 images avec titre, date, crédit et description, à agrandir, filtrables par mot, avec un lien
+  vers la fiche d'origine. Appelle l'API publique images-api.nasa.gov (sans clé, sans agent, sans MCP) ; les aperçus sont
+  téléchargés par le serveur et intégrés à la page, donc aucun correctif serveur n'est nécessaire pour la page publique. Les
+  images de la NASA ne sont généralement pas soumises au droit d'auteur aux États-Unis, mais certaines viennent de tiers :
+  le crédit est affiché et la fiche d'origine est liée. La page n'utilise pas le logo de la NASA.
+
+steps:
+
+  - id: saisie
+    type: user_input
+    description: "Mot-clé à chercher"
+    prompt: "Mot-clé (ex : Saturne, Webb, Apollo 11, aurore)"
+    default: "Saturne"
+    required: true
+    save_as: output/{{run_id}}/requete.txt
+
+  - id: modele
+    type: file_write
+    description: "Écriture du modèle de la page"
+    path: 'output/{{run_id}}/modele.html'
+    content: |
+      <!DOCTYPE html>
+      <html lang="fr">
+      <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Galerie NASA</title>
+      <style>
+      :root { color-scheme: dark light; --bg:#0c1220; --card:#141c30; --ink:#e8ecf6; --mut:#9aa6c0; --line:#26314d; --acc:#ffb454; --focus:#8ab4ff; }
+      @media (prefers-color-scheme: light) { :root { --bg:#f4f5f9; --card:#ffffff; --ink:#151a2b; --mut:#566079; --line:#d7dbe7; --acc:#a85a00; --focus:#1b4fd8; } }
+      * { box-sizing: border-box; }
+      body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+      main { max-width:1100px; margin:0 auto; padding:20px 16px 40px; }
+      h1 { font-size:1.6rem; margin:0 0 4px; }
+      .sub { color:var(--mut); margin:0 0 16px; }
+      .bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:16px; }
+      .bar input { flex:1 1 220px; min-width:0; padding:9px 12px; font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:8px; }
+      .bar .n { color:var(--mut); }
+      a, button, input { outline-offset:2px; }
+      a:focus-visible, button:focus-visible, input:focus-visible { outline:3px solid var(--focus); }
+      ul.grid { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:14px; }
+      li.c { background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; display:flex; flex-direction:column; }
+      li.c button.im { all:unset; display:block; cursor:zoom-in; background:#000; }
+      li.c button.im:focus-visible { outline:3px solid var(--focus); outline-offset:-3px; }
+      li.c img { display:block; width:100%; aspect-ratio:4/3; object-fit:cover; }
+      .tx { padding:10px 12px 12px; display:flex; flex-direction:column; gap:4px; flex:1; }
+      .tx h2 { font-size:1rem; margin:0; line-height:1.3; }
+      .meta { color:var(--mut); font-size:.85rem; }
+      .vide { padding:24px; border:1px dashed var(--line); border-radius:10px; color:var(--mut); }
+      dialog { max-width:min(960px,96vw); width:100%; padding:0; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); }
+      dialog::backdrop { background:rgba(0,0,0,.75); }
+      dialog img { display:block; width:100%; max-height:70vh; object-fit:contain; background:#000; }
+      .dl { padding:14px 16px 16px; }
+      .dl h2 { margin:0 0 4px; font-size:1.15rem; }
+      .dl p { margin:8px 0; white-space:pre-line; }
+      .acts { display:flex; flex-wrap:wrap; gap:10px; margin-top:10px; }
+      .acts a, .acts button { font:inherit; padding:8px 14px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--acc); cursor:pointer; text-decoration:none; }
+      .note { margin-top:24px; color:var(--mut); font-size:.85rem; max-width:75ch; }
+      .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+      </style>
+      </head>
+      <body>
+      <main>
+        <h1 id="titre">Galerie NASA</h1>
+        <p class="sub" id="sous"></p>
+        <div class="bar">
+          <label class="sr" for="q">Filtrer les images affichées</label>
+          <input id="q" type="search" placeholder="Filtrer ces images par mot…" autocomplete="off">
+          <span class="n" id="n" aria-live="polite"></span>
+        </div>
+        <ul class="grid" id="liste"></ul>
+        <p class="note" id="note"></p>
+      </main>
+      <dialog id="dlg" aria-labelledby="dt">
+        <img id="di" alt="">
+        <div class="dl">
+          <h2 id="dt"></h2>
+          <div class="meta" id="dm"></div>
+          <p id="dd"></p>
+          <div class="acts">
+            <a id="dl" target="_blank" rel="noopener noreferrer">Voir l'original sur images.nasa.gov</a>
+            <button type="button" id="ferme">Fermer</button>
+          </div>
+        </div>
+      </dialog>
+      <script>
+      (function () {
+        "use strict";
+        var DATA = __DONNEES__;
+        var $ = function (i) { return document.getElementById(i); };
+        var liste = $("liste"), dlg = $("dlg"), dernier = null;
+        $("titre").textContent = "Galerie NASA : " + DATA.query;
+        $("sous").textContent = DATA.total != null ? DATA.total + " résultat(s) dans la bibliothèque, " + DATA.items.length + " affiché(s)." : DATA.items.length + " image(s).";
+        $("note").textContent = "Images de la Bibliothèque d'images et de vidéos de la NASA (images.nasa.gov). Les images produites par la NASA ne sont généralement pas soumises au droit d'auteur aux États-Unis ; certaines images de tiers peuvent l'être, donc consultez la fiche d'origine avant toute réutilisation et citez la source. Les images sont des aperçus réduits. Cette page n'est ni affiliée à la NASA ni approuvée par elle.";
+
+        function date(s) {
+          var d = new Date(s);
+          if (isNaN(d)) return "";
+          try { return d.toLocaleDateString("fr-FR", { year: "numeric", month: "long", day: "numeric" }); } catch (e) { return String(s).slice(0, 10); }
+        }
+        function meta(it) { return [date(it.d), "Crédit : " + it.c].filter(Boolean).join(" · "); }
+        function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+
+        function carte(it) {
+          var li = el("li", "c");
+          var b = el("button", "im"); b.type = "button"; b.setAttribute("aria-label", "Agrandir : " + it.t);
+          var im = document.createElement("img"); im.src = it.img; im.alt = "";
+          b.appendChild(im);
+          b.addEventListener("click", function () { ouvrir(it, b); });
+          li.appendChild(b);
+          var tx = el("div", "tx");
+          tx.appendChild(el("h2", null, it.t));
+          tx.appendChild(el("div", "meta", meta(it)));
+          li.appendChild(tx);
+          return li;
+        }
+        function ouvrir(it, from) {
+          dernier = from;
+          $("di").src = it.img; $("di").alt = it.t;
+          $("dt").textContent = it.t; $("dm").textContent = meta(it); $("dd").textContent = it.x;
+          $("dl").href = it.u;
+          if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
+        }
+        function fermer() { if (dlg.close) dlg.close(); else dlg.removeAttribute("open"); if (dernier) dernier.focus(); }
+        $("ferme").addEventListener("click", fermer);
+        dlg.addEventListener("click", function (e) { if (e.target === dlg) fermer(); });
+
+        function rendre() {
+          var q = $("q").value.trim().toLowerCase();
+          var res = DATA.items.filter(function (it) { return !q || (it.t + " " + it.x + " " + it.c).toLowerCase().indexOf(q) >= 0; });
+          liste.textContent = "";
+          if (!res.length) {
+            var li = el("li", "vide", DATA.items.length ? "Aucune image ne correspond à ce filtre." : (DATA.message || "Aucune image trouvée. Essayez un autre mot-clé, par exemple Saturne, Webb ou Apollo 11."));
+            liste.appendChild(li);
+          } else res.forEach(function (it) { liste.appendChild(carte(it)); });
+          $("n").textContent = DATA.items.length ? res.length + " sur " + DATA.items.length : "";
+        }
+        $("q").addEventListener("input", rendre);
+        rendre();
+      })();
+      </script>
+      </body>
+      </html>
+
+  # Le mot-clé est lu dans un fichier et envoyé comme simple paramètre d'URL : jamais exécuté. Seules les adresses
+  # https://images-assets.nasa.gov/ sont téléchargées, les fichiers doivent être de vraies images JPEG ou PNG (≤ 400 Ko
+  # chacune, ≤ 4,5 Mo au total) et les textes reçus sont affichés par la page avec textContent : aucun HTML externe n'est interprété.
+  - id: page
+    type: python
+    description: "Recherche, téléchargement des aperçus, génération de la page et ouverture"
+    code: |
+      import base64, json, os, pathlib, re, secrets, shutil, urllib.parse, urllib.request, webbrowser
+
+      def carte(titre, note):
+          print("FLOWPORTAL_RESULT=" + json.dumps({"title": titre, "rows": [], "note": note}, ensure_ascii=False))
+
+      def propre(texte, n):
+          t = " ".join(str(texte or "").split())[:n]
+          return t.replace("{{", "{ {").replace("{%", "{ %")
+
+      sujet = " ".join(pathlib.Path('output/{{run_id}}/requete.txt').read_text(encoding='utf-8').split())[:80]
+      if len(sujet) < 2:
+          carte("Mot-clé manquant", "Indiquez au moins un mot, par exemple : Saturne, Webb, Apollo 11.")
+          raise SystemExit(0)
+
+      EN_TETES = {"Accept": "application/json", "User-Agent": "FlowPortal/1.0"}
+      MAX_IMAGES, MAX_OCTETS_IMAGE, MAX_OCTETS_TOTAL = 12, 400000, 4500000
+
+      url = "https://images-api.nasa.gov/search?" + urllib.parse.urlencode({"q": sujet, "media_type": "image", "page_size": 30})
+      try:
+          with urllib.request.urlopen(urllib.request.Request(url, headers=EN_TETES), timeout=20) as r:
+              donnees = json.loads(r.read(4000000).decode("utf-8"))
+      except Exception:
+          carte("Service indisponible", "La bibliothèque d'images de la NASA ne répond pas pour le moment. Réessayez dans un instant.")
+          raise SystemExit(0)
+
+      collection = donnees.get("collection") or {}
+      total = (collection.get("metadata") or {}).get("total_hits")
+      elements, octets, ignorees = [], 0, 0
+      for entree in (collection.get("items") or []):
+          if len(elements) >= MAX_IMAGES:
+              break
+          if not isinstance(entree, dict):
+              continue
+          infos = (entree.get("data") or [{}])[0]
+          if not isinstance(infos, dict) or infos.get("media_type") != "image":
+              continue
+          nasa_id = str(infos.get("nasa_id") or "")
+          if not re.fullmatch(r"[A-Za-z0-9_.~ -]{1,120}", nasa_id):
+              continue
+          apercu = ""
+          for lien in (entree.get("links") or []):
+              if isinstance(lien, dict) and lien.get("render") == "image" and lien.get("rel") == "preview":
+                  apercu = str(lien.get("href") or "")
+                  break
+          if not apercu.startswith("https://images-assets.nasa.gov/"):
+              continue
+          try:
+              with urllib.request.urlopen(urllib.request.Request(apercu, headers={"User-Agent": "FlowPortal/1.0"}), timeout=20) as r:
+                  brut = r.read(MAX_OCTETS_IMAGE + 1)
+          except Exception:
+              ignorees += 1
+              continue
+          if len(brut) > MAX_OCTETS_IMAGE or octets + len(brut) > MAX_OCTETS_TOTAL:
+              ignorees += 1
+              continue
+          if brut[:3] == b"\xff\xd8\xff":
+              mime = "image/jpeg"
+          elif brut[:8] == b"\x89PNG\r\n\x1a\n":
+              mime = "image/png"
+          else:
+              ignorees += 1
+              continue
+          octets += len(brut)
+          credit = infos.get("photographer") or infos.get("secondary_creator") or infos.get("center") or "NASA"
+          elements.append({
+              "t": propre(infos.get("title") or "Sans titre", 200),
+              "d": str(infos.get("date_created") or "")[:25],
+              "c": propre(credit, 100),
+              "x": propre(infos.get("description") or infos.get("description_508") or "", 900),
+              "u": "https://images.nasa.gov/details/" + urllib.parse.quote(nasa_id),
+              "img": "data:" + mime + ";base64," + base64.b64encode(brut).decode("ascii"),
+          })
+
+      charge = {"query": sujet, "total": total if isinstance(total, int) else None, "items": elements}
+      if not elements:
+          charge["message"] = "Aucune image trouvée pour « " + sujet + " ». Essayez un autre mot-clé (Saturne, Webb, Apollo 11…)."
+      texte_json = json.dumps(charge, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
+      modele = pathlib.Path('output/{{run_id}}/modele.html').read_text(encoding='utf-8')
+      final = pathlib.Path('output/{{run_id}}/galerie.html')
+      final.write_text(modele.replace("__DONNEES__", texte_json), encoding='utf-8')
+      page_relative = "output/{{run_id}}/galerie.html"
+
+      base = (os.environ.get("FLOWPORTAL_PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+      if base.startswith("https://"):
+          page_id = secrets.token_urlsafe(16)
+          dossier = pathlib.Path("tmp/public/pages")
+          dossier.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(final, dossier / (page_id + ".html"))
+          print("FLOWPORTAL_OPEN=" + base + "/api/public/page/" + page_id)
+      else:
+          print("FLOWPORTAL_OPEN=" + page_relative)
+          if not webbrowser.open_new_tab(final.resolve().as_uri()):
+              print("Galerie : " + page_relative)
+      print(str(len(elements)) + " image(s) pour : " + sujet + (" (" + str(ignorees) + " ignorée(s))" if ignorees else ""))
+
+  - id: fin
+    type: log
+    level: success
+    message: "Galerie « {{saisie.output}} » : page ouverte dans un nouvel onglet."

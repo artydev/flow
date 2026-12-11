@@ -1,0 +1,289 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Sudoku"
+category: Jeux
+description: >-
+  Un sudoku complet : grilles 4 × 4, 6 × 6 ou 9 × 9, trois niveaux, générées à chaque partie avec une solution unique.
+  Notes au crayon, indice, vérification des erreurs, détection des doublons, chronomètre. Jouable au clavier (flèches,
+  chiffres, Suppr) et au toucher (pavé de chiffres), avec annonces pour lecteur d'écran. Aucune saisie : la page s'ouvre
+  directement et ne fait aucun appel réseau. Avec FLOWPORTAL_PUBLIC_BASE_URL (https) la page est servie à une adresse
+  aléatoire (/api/public/page/<id>, expire après 15 minutes) : utilisable sur la page publique.
+
+steps:
+
+  - id: modele
+    type: file_write
+    description: "Écriture de la page du jeu"
+    path: 'output/{{run_id}}/sudoku.html'
+    content: |
+      <!DOCTYPE html>
+      <html lang="fr">
+      <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Sudoku</title>
+      <style>
+        :root { color-scheme: light dark; --bg:#eef3ee; --carte:#fff; --texte:#14301f; --doux:#46594d; --bord:#b7c8bc; --accent:#1f6b3a; --accent-texte:#fff; --pair:#eaf3ec; --meme:#cfe8d6; --err:#fbe3e0; --errtxt:#b3261e; --focus:#0b57d0; --user:#0b57d0; }
+        @media (prefers-color-scheme: dark) { :root { --bg:#111a14; --carte:#18241c; --texte:#eaf3ec; --doux:#b3c4b8; --bord:#43594a; --accent:#6fd596; --accent-texte:#0b1f12; --pair:#1f3026; --meme:#2e5a3c; --err:#4a2320; --errtxt:#ffb4ab; --focus:#8ab4ff; --user:#8ab4ff; } }
+        * { box-sizing:border-box; }
+        body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px 16px; background:var(--bg); color:var(--texte); font:1.0625rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+        main { position:relative; width:100%; max-width:34rem; background:var(--carte); border:1px solid var(--bord); border-radius:16px; padding:24px; box-shadow:0 2px 12px rgba(0,0,0,.08); }
+        h1 { margin:0 0 4px; font-size:1.5rem; line-height:1.25; }
+        .intro { margin:0 0 16px; color:var(--doux); font-size:.95rem; }
+        .reglages { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin:0 0 14px; }
+        .champ { display:flex; flex-direction:column; gap:4px; font-size:.9rem; color:var(--doux); }
+        select { font:inherit; color:var(--texte); background:var(--carte); border:2px solid var(--bord); border-radius:8px; padding:8px 10px; }
+        .btn { font:inherit; font-weight:700; color:var(--accent-texte); background:var(--accent); border:2px solid var(--accent); border-radius:10px; padding:9px 16px; cursor:pointer; }
+        .btn:hover { filter:brightness(1.08); }
+        .btn.second { color:var(--accent); background:transparent; }
+        .btn.second[aria-pressed="true"] { color:var(--accent-texte); background:var(--accent); }
+        .infos { display:flex; flex-wrap:wrap; gap:4px 20px; margin:0 0 10px; font-variant-numeric:tabular-nums; color:var(--doux); }
+        .infos b { color:var(--texte); }
+        #cadre { container-type:inline-size; margin:0 0 12px; }
+        #grille { border:3px solid var(--texte); border-radius:4px; }
+        .ligne { display:grid; grid-template-columns:repeat(var(--n),1fr); }
+        .cell { position:relative; aspect-ratio:1; display:flex; align-items:center; justify-content:center; border-right:1px solid var(--bord); border-bottom:1px solid var(--bord); background:var(--carte); cursor:pointer; user-select:none; font-size:calc(58cqw / var(--n)); line-height:1; font-variant-numeric:tabular-nums; }
+        .cell.bd { border-right:3px solid var(--texte); }
+        .cell.bb { border-bottom:3px solid var(--texte); }
+        .ligne:last-child .cell, .ligne .cell:last-child { }
+        .cell.pair { background:var(--pair); }
+        .cell.meme { background:var(--meme); }
+        .cell.don { font-weight:800; color:var(--texte); }
+        .cell.sai { font-weight:500; color:var(--user); }
+        .cell.conflit, .cell.faux { background:var(--err); color:var(--errtxt); }
+        .cell.conflit::after { content:"!"; position:absolute; top:2px; right:4px; font-size:calc(24cqw / var(--n)); font-weight:800; color:var(--errtxt); }
+        .cell.faux::after { content:"\2717"; position:absolute; top:2px; right:4px; font-size:calc(24cqw / var(--n)); font-weight:800; color:var(--errtxt); }
+        .cell.indice { text-decoration:underline dotted; }
+        .cell:focus-visible { outline:4px solid var(--focus); outline-offset:-4px; z-index:1; }
+        .cell.sel { outline:4px solid var(--focus); outline-offset:-4px; z-index:1; }
+        .notes { display:grid; grid-template-columns:repeat(var(--bc),1fr); width:92%; height:92%; font-size:calc(29cqw / var(--n)); color:var(--doux); font-weight:600; align-items:center; justify-items:center; }
+        #clavier { display:grid; grid-template-columns:repeat(auto-fit,minmax(2.7rem,1fr)); gap:8px; margin:0 0 12px; }
+        #clavier button { font:inherit; font-weight:700; font-size:1.2rem; padding:10px 0; color:var(--texte); background:var(--carte); border:2px solid var(--bord); border-radius:8px; cursor:pointer; }
+        #clavier button:hover { border-color:var(--accent); }
+        #clavier button.eff { grid-column:span 2; font-size:.95rem; }
+        .actions { display:flex; flex-wrap:wrap; gap:10px; margin:0 0 12px; }
+        #message { margin:0; min-height:1.6em; font-weight:600; }
+        #fin { margin:0 0 12px; padding:12px 14px; border-radius:10px; background:var(--meme); border:2px solid var(--accent); font-weight:700; }
+        .vh { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+        .note { margin:14px 0 0; padding-top:12px; border-top:1px solid var(--bord); color:var(--doux); font-size:.9rem; }
+        :focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+        @media (forced-colors: active) { .cell.sel, .cell:focus-visible { outline-color:Highlight; } .cell.pair, .cell.meme { forced-color-adjust:none; } }
+      </style>
+      </head>
+      <body>
+      <main>
+        <h1>Sudoku</h1>
+        <p class="intro">Chaque ligne, chaque colonne et chaque bloc doit contenir une seule fois chacun des chiffres.</p>
+        <div class="reglages">
+          <div class="champ"><label for="taille">Taille</label><select id="taille"><option value="4">4 × 4</option><option value="6">6 × 6</option><option value="9" selected>9 × 9</option></select></div>
+          <div class="champ"><label for="niveau">Niveau</label><select id="niveau"><option value="0">Facile</option><option value="1" selected>Moyen</option><option value="2">Difficile</option></select></div>
+          <button class="btn" id="neuf" type="button">Nouvelle grille</button>
+        </div>
+        <p class="infos"><span>Temps : <b id="temps">0:00</b></span><span>Cases vides : <b id="vides">0</b></span><span>Indices : <b id="nbind">0</b></span></p>
+        <div id="fin" hidden></div>
+        <div id="cadre"><div id="grille" role="grid" aria-label="Grille de sudoku"></div></div>
+        <div id="clavier" role="group" aria-label="Pavé de chiffres"></div>
+        <div class="actions">
+          <button class="btn second" id="notes" type="button" aria-pressed="false">Notes : non</button>
+          <button class="btn second" id="indice" type="button">Indice</button>
+          <button class="btn second" id="verif" type="button">Vérifier</button>
+        </div>
+        <p id="message" role="status"></p>
+        <div class="vh" id="annonce" role="status" aria-live="polite"></div>
+        <p class="note">Au clavier : flèches pour se déplacer, chiffres pour remplir, Retour arrière ou Suppr pour effacer. Le mode Notes ajoute ou retire de petits chiffres de repérage. Les cases marquées d'un point d'exclamation répètent un chiffre dans une ligne, une colonne ou un bloc. Le niveau règle le nombre de chiffres donnés ; chaque grille a une seule solution.</p>
+      </main>
+      <script>
+      (function () {
+        "use strict";
+        var TAILLES = { 4: { n: 4, br: 2, bc: 2 }, 6: { n: 6, br: 2, bc: 3 }, 9: { n: 9, br: 3, bc: 3 } };
+        var DONNES = { 4: [10, 8, 6], 6: [22, 17, 13], 9: [42, 34, 27] };
+        function el(i) { return document.getElementById(i); }
+        function alea(n) { var b = new Uint32Array(1); crypto.getRandomValues(b); return b[0] % n; }
+        function melanger(t) { t = t.slice(); for (var i = t.length - 1; i > 0; i--) { var j = alea(i + 1), x = t[i]; t[i] = t[j]; t[j] = x; } return t; }
+        function bits(m) { var c = 0; while (m) { m &= m - 1; c++; } return c; }
+        function boite(T, r, c) { return Math.floor(r / T.br) * (T.n / T.bc) + Math.floor(c / T.bc); }
+
+        function resoudre(T, g, nb, hasard) {
+          var n = T.n, plein = (1 << n) - 1, L = [], C = [], B = [], i;
+          for (i = 0; i < n; i++) { L.push(0); C.push(0); B.push(0); }
+          for (i = 0; i < n * n; i++) if (g[i]) { var r = Math.floor(i / n), c = i % n, b = 1 << (g[i] - 1); L[r] |= b; C[c] |= b; B[boite(T, r, c)] |= b; }
+          var compte = 0, premiere = null;
+          function rec() {
+            var best = -1, mask = 0, bc = 99, k;
+            for (k = 0; k < n * n; k++) if (!g[k]) {
+              var rr = Math.floor(k / n), cc = k % n, m = plein & ~(L[rr] | C[cc] | B[boite(T, rr, cc)]), q = bits(m);
+              if (q === 0) return false;
+              if (q < bc) { bc = q; best = k; mask = m; if (q === 1) break; }
+            }
+            if (best < 0) { compte++; if (!premiere) premiere = g.slice(); return compte >= nb; }
+            var r2 = Math.floor(best / n), c2 = best % n, b2 = boite(T, r2, c2), ordre = [], d;
+            for (d = 0; d < n; d++) if (mask & (1 << d)) ordre.push(d);
+            if (hasard) ordre = melanger(ordre);
+            for (var x = 0; x < ordre.length; x++) {
+              d = ordre[x]; var bit = 1 << d;
+              g[best] = d + 1; L[r2] |= bit; C[c2] |= bit; B[b2] |= bit;
+              var stop = rec();
+              g[best] = 0; L[r2] &= ~bit; C[c2] &= ~bit; B[b2] &= ~bit;
+              if (stop) return true;
+            }
+            return false;
+          }
+          rec();
+          return { compte: compte, solution: premiere };
+        }
+        function generer(T, donnes) {
+          var n = T.n, vide = [], i;
+          for (i = 0; i < n * n; i++) vide.push(0);
+          var sol = resoudre(T, vide.slice(), 1, true).solution, g = sol.slice(), restant = n * n, debut = Date.now();
+          var ordre = melanger(vide.map(function (_, k) { return k; }));
+          for (i = 0; i < ordre.length && restant > donnes && Date.now() - debut < 2500; i++) {
+            var k = ordre[i], sv = g[k]; g[k] = 0;
+            if (resoudre(T, g.slice(), 2, false).compte !== 1) g[k] = sv; else restant--;
+          }
+          return { g: g, sol: sol };
+        }
+        /*EXPOSE*/
+
+        var T, N, don, val, sol, notes, indic, faux, conflits, sel = 0, debut, chrono, fini, nbInd, noteMode = false, cellules = [], records = {};
+        function annonce(t) { el("annonce").textContent = ""; setTimeout(function () { el("annonce").textContent = t; }, 30); }
+        function fmt(s) { return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); }
+        function calcConflits() {
+          conflits = {};
+          var n = N, unites = [], i, r, c;
+          for (r = 0; r < n; r++) { unites.push([]); for (c = 0; c < n; c++) unites[r].push(r * n + c); }
+          for (c = 0; c < n; c++) { var u = []; for (r = 0; r < n; r++) u.push(r * n + c); unites.push(u); }
+          var bl = {}; for (i = 0; i < n * n; i++) { var b = boite(T, Math.floor(i / n), i % n); (bl[b] = bl[b] || []).push(i); }
+          for (var k in bl) unites.push(bl[k]);
+          unites.forEach(function (u) { var vu = {}; u.forEach(function (x) { if (val[x]) (vu[val[x]] = vu[val[x]] || []).push(x); }); for (var d in vu) if (vu[d].length > 1) vu[d].forEach(function (x) { conflits[x] = true; }); });
+        }
+        function etiquette(i) {
+          var r = Math.floor(i / N) + 1, c = i % N + 1, t = "Ligne " + r + ", colonne " + c + ", ";
+          if (val[i]) { t += "valeur " + val[i] + (don[i] ? ", donnée" : (indic[i] ? ", indice" : "")); if (conflits[i]) t += ", en conflit"; if (faux[i]) t += ", incorrecte"; return t; }
+          var nn = []; for (var d = 1; d <= N; d++) if (notes[i] & (1 << (d - 1))) nn.push(d);
+          return t + "vide" + (nn.length ? ", notes : " + nn.join(", ") : "");
+        }
+        function rendre() {
+          calcConflits();
+          var vides = 0, sr = Math.floor(sel / N), sc = sel % N, sb = boite(T, sr, sc), sv = val[sel];
+          for (var i = 0; i < N * N; i++) {
+            var e = cellules[i], r = Math.floor(i / N), c = i % N; if (!val[i]) vides++;
+            var cls = "cell" + ((c + 1) % T.bc === 0 && c < N - 1 ? " bd" : "") + ((r + 1) % T.br === 0 && r < N - 1 ? " bb" : "");
+            cls += don[i] ? " don" : (val[i] ? " sai" : "");
+            if (indic[i]) cls += " indice";
+            if (conflits[i]) cls += " conflit"; else if (faux[i]) cls += " faux";
+            if (i === sel) cls += " sel"; else if (sv && val[i] === sv) cls += " meme"; else if (r === sr || c === sc || boite(T, r, c) === sb) cls += " pair";
+            e.className = cls; e.textContent = "";
+            if (val[i]) { var s = document.createElement("span"); s.setAttribute("aria-hidden", "true"); s.textContent = val[i]; e.appendChild(s); }
+            else if (notes[i]) { var nd = document.createElement("span"); nd.className = "notes"; nd.setAttribute("aria-hidden", "true"); for (var d = 1; d <= N; d++) { var q = document.createElement("span"); q.textContent = (notes[i] & (1 << (d - 1))) ? d : ""; nd.appendChild(q); } e.appendChild(nd); }
+            e.setAttribute("aria-label", etiquette(i)); e.tabIndex = i === sel ? 0 : -1;
+          }
+          el("vides").textContent = vides; el("nbind").textContent = nbInd;
+          return vides;
+        }
+        function verifierFin() {
+          var vides = rendre();
+          if (fini || vides) return;
+          var nconf = Object.keys(conflits).length, mauvais = 0;
+          for (var i = 0; i < N * N; i++) if (val[i] !== sol[i]) mauvais++;
+          if (nconf || mauvais) { annonce("La grille est remplie mais elle contient des erreurs. Utilisez Vérifier pour les repérer."); el("message").textContent = "La grille est remplie mais contient des erreurs."; return; }
+          fini = true; clearInterval(chrono);
+          var s = Math.round((Date.now() - debut) / 1000), cle = el("taille").value + "-" + el("niveau").value, rec = !records[cle] || s < records[cle];
+          if (rec) records[cle] = s;
+          var msg = "Bravo, grille terminée en " + fmt(s) + (nbInd ? " avec " + nbInd + " indice" + (nbInd > 1 ? "s" : "") : " sans indice") + (rec ? ". Meilleur temps pour ce niveau." : ".");
+          el("fin").hidden = false; el("fin").textContent = msg; el("message").textContent = ""; annonce(msg);
+        }
+        function placer(d) {
+          if (fini || don[sel] || indic[sel]) { if (!fini) { el("message").textContent = "Cette case est fixe."; } return; }
+          el("message").textContent = "";
+          if (noteMode && !val[sel]) {
+            if (d === 0) notes[sel] = 0; else notes[sel] ^= (1 << (d - 1));
+            faux[sel] = false; rendre(); annonce(etiquette(sel)); return;
+          }
+          if (d === 0) { val[sel] = 0; notes[sel] = 0; faux[sel] = false; rendre(); annonce("Case effacée."); return; }
+          val[sel] = d; notes[sel] = 0; faux[sel] = false;
+          var r = Math.floor(sel / N), c = sel % N, b = boite(T, r, c);
+          for (var i = 0; i < N * N; i++) if (boite(T, Math.floor(i / N), i % N) === b || Math.floor(i / N) === r || i % N === c) notes[i] &= ~(1 << (d - 1));
+          calcConflits();
+          annonce(conflits[sel] ? "Valeur " + d + " placée, mais elle est déjà présente dans la ligne, la colonne ou le bloc." : "Valeur " + d + " placée.");
+          verifierFin();
+        }
+        function aller(i) { sel = Math.max(0, Math.min(N * N - 1, i)); rendre(); cellules[sel].focus(); }
+        function nouvelle() {
+          clearInterval(chrono);
+          T = TAILLES[el("taille").value]; N = T.n;
+          var p = generer(T, DONNES[N][+el("niveau").value]);
+          sol = p.sol; val = p.g.slice(); don = p.g.map(function (v) { return !!v; });
+          notes = []; indic = []; faux = []; for (var i = 0; i < N * N; i++) { notes.push(0); indic.push(false); faux.push(false); }
+          nbInd = 0; fini = false; noteMode = false; el("notes").textContent = "Notes : non"; el("notes").setAttribute("aria-pressed", "false");
+          var g = el("grille"); g.textContent = ""; g.style.setProperty("--n", N); g.style.setProperty("--bc", T.bc); cellules = [];
+          for (var r = 0; r < N; r++) {
+            var ligne = document.createElement("div"); ligne.className = "ligne"; ligne.setAttribute("role", "row"); ligne.style.setProperty("--n", N); ligne.style.setProperty("--bc", T.bc);
+            for (var c = 0; c < N; c++) { (function (idx) { var e = document.createElement("div"); e.setAttribute("role", "gridcell"); e.addEventListener("click", function () { sel = idx; rendre(); e.focus(); }); ligne.appendChild(e); cellules.push(e); })(r * N + c); }
+            g.appendChild(ligne);
+          }
+          var k = el("clavier"); k.textContent = "";
+          for (var d = 1; d <= N; d++) (function (dd) { var b = document.createElement("button"); b.type = "button"; b.textContent = dd; b.setAttribute("aria-label", "Saisir " + dd); b.addEventListener("click", function () { placer(dd); }); k.appendChild(b); })(d);
+          var eff = document.createElement("button"); eff.type = "button"; eff.className = "eff"; eff.textContent = "Effacer"; eff.addEventListener("click", function () { placer(0); }); k.appendChild(eff);
+          sel = don.indexOf(false); if (sel < 0) sel = 0;
+          el("fin").hidden = true; el("message").textContent = ""; el("temps").textContent = "0:00"; rendre();
+          debut = Date.now(); chrono = setInterval(function () { if (!fini) el("temps").textContent = fmt(Math.round((Date.now() - debut) / 1000)); }, 1000);
+          annonce("Nouvelle grille " + N + " sur " + N + ", niveau " + el("niveau").options[el("niveau").selectedIndex].text.toLowerCase() + ". " + el("vides").textContent + " cases vides.");
+        }
+        document.addEventListener("keydown", function (e) {
+          var tg = e.target && e.target.tagName;
+          if (tg === "SELECT" || tg === "INPUT" || tg === "TEXTAREA" || e.ctrlKey || e.metaKey || e.altKey) return;
+          var k = e.key, r = Math.floor(sel / N), c = sel % N;
+          if (k === "ArrowRight") { if (c < N - 1) aller(sel + 1); }
+          else if (k === "ArrowLeft") { if (c > 0) aller(sel - 1); }
+          else if (k === "ArrowDown") { if (r < N - 1) aller(sel + N); }
+          else if (k === "ArrowUp") { if (r > 0) aller(sel - N); }
+          else if (/^[1-9]$/.test(k) && +k <= N) placer(+k);
+          else if (k === "Backspace" || k === "Delete" || k === "0") placer(0);
+          else return;
+          e.preventDefault();
+        });
+        el("neuf").addEventListener("click", nouvelle); el("taille").addEventListener("change", nouvelle); el("niveau").addEventListener("change", nouvelle);
+        el("notes").addEventListener("click", function () { noteMode = !noteMode; this.textContent = "Notes : " + (noteMode ? "oui" : "non"); this.setAttribute("aria-pressed", noteMode ? "true" : "false"); annonce("Mode notes " + (noteMode ? "activé" : "désactivé") + "."); });
+        el("indice").addEventListener("click", function () {
+          if (fini) return;
+          var cible = (!val[sel]) ? sel : -1, i;
+          if (cible < 0) { var l = []; for (i = 0; i < N * N; i++) if (!val[i] || (!don[i] && val[i] !== sol[i])) l.push(i); if (!l.length) return; cible = l[alea(l.length)]; }
+          sel = cible; val[cible] = sol[cible]; indic[cible] = true; notes[cible] = 0; faux[cible] = false; nbInd++;
+          el("message").textContent = "Indice : ligne " + (Math.floor(cible / N) + 1) + ", colonne " + (cible % N + 1) + ", valeur " + sol[cible] + ".";
+          annonce(el("message").textContent); cellules[cible].focus(); verifierFin();
+        });
+        el("verif").addEventListener("click", function () {
+          if (fini) return;
+          var n = 0; for (var i = 0; i < N * N; i++) { faux[i] = !!val[i] && !don[i] && !indic[i] && val[i] !== sol[i]; if (faux[i]) n++; }
+          rendre();
+          var t = n ? n + " case" + (n > 1 ? "s" : "") + " incorrecte" + (n > 1 ? "s" : "") + ", marquée" + (n > 1 ? "s" : "") + " d'une croix." : "Aucune erreur pour l'instant.";
+          el("message").textContent = t; annonce(t);
+        });
+        nouvelle();
+      })();
+      </script>
+      </body>
+      </html>
+
+  - id: page
+    type: python
+    description: "Ouverture du sudoku"
+    code: |
+      import os, pathlib, secrets, shutil, webbrowser
+
+      page = "output/{{run_id}}/sudoku.html"
+      base = (os.environ.get("FLOWPORTAL_PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+      if base.startswith("https://"):
+          page_id = secrets.token_urlsafe(16)
+          dossier = pathlib.Path("tmp/public/pages")
+          dossier.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(page, dossier / (page_id + ".html"))
+          print("FLOWPORTAL_OPEN=" + base + "/api/public/page/" + page_id)
+      else:
+          print("FLOWPORTAL_OPEN=" + page)
+          if not webbrowser.open_new_tab(pathlib.Path(page).resolve().as_uri()):
+              print("Sudoku : " + page)
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Sudoku ouvert"

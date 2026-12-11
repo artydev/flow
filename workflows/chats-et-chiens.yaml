@@ -1,0 +1,221 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Chats et chiens"
+category: Outils du quotidien
+description: >-
+  Galerie de photos de chats ou de chiens tirées au hasard : saisissez « chat » ou « chien » (pour un chien, ajoutez une race
+  en anglais : chien husky, chien labrador) et obtenez jusqu'à 12 photos à agrandir. Appelle deux API publiques sans clé
+  (dog.ceo et TheCatAPI, sans agent ni MCP) ; les photos sont téléchargées par le serveur et intégrées à la page, donc aucun
+  correctif serveur n'est nécessaire pour la page publique. Ces services ne donnent pas de licence par image : usage pour le
+  plaisir, sans republication. Le filtre par race n'existe que pour les chiens.
+
+steps:
+
+  - id: saisie
+    type: user_input
+    description: "Chat ou chien"
+    prompt: "chat ou chien (chien + race en anglais, ex : chien husky)"
+    default: "chien"
+    required: true
+    save_as: output/{{run_id}}/requete.txt
+
+  - id: modele
+    type: file_write
+    description: "Écriture du modèle de la page"
+    path: 'output/{{run_id}}/modele.html'
+    content: |
+      <!DOCTYPE html>
+      <html lang="fr">
+      <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Chats et chiens</title>
+      <style>
+      :root { color-scheme: light dark; --bg:#fbf6ee; --card:#fff; --ink:#2b2118; --mut:#7a6a5a; --line:#e6dccd; --acc:#b4501c; --focus:#1b4fd8; }
+      @media (prefers-color-scheme: dark) { :root { --bg:#1d1813; --card:#2a231c; --ink:#f3eadf; --mut:#b7a794; --line:#3e342a; --acc:#ffa46a; --focus:#8ab4ff; } }
+      * { box-sizing: border-box; }
+      body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+      main { max-width:1100px; margin:0 auto; padding:20px 16px 40px; }
+      h1 { font-size:1.7rem; margin:0 0 4px; }
+      .sub { color:var(--mut); margin:0 0 16px; }
+      ul.grid { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:12px; }
+      li.c { background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+      li.c button { all:unset; display:block; width:100%; cursor:zoom-in; }
+      li.c button:focus-visible { outline:3px solid var(--focus); outline-offset:-3px; }
+      li.c img { display:block; width:100%; aspect-ratio:1/1; object-fit:cover; }
+      li.c .cap { padding:8px 10px; font-size:.9rem; }
+      .vide { padding:24px; border:1px dashed var(--line); border-radius:10px; color:var(--mut); }
+      dialog { max-width:min(900px,96vw); width:100%; padding:0; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); }
+      dialog::backdrop { background:rgba(0,0,0,.75); }
+      dialog img { display:block; width:100%; max-height:78vh; object-fit:contain; background:#000; }
+      .dl { padding:12px 16px 16px; display:flex; justify-content:space-between; align-items:center; gap:10px; }
+      .dl button { font:inherit; padding:8px 14px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--acc); cursor:pointer; }
+      .dl button:focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+      .note { margin-top:24px; color:var(--mut); font-size:.85rem; max-width:75ch; }
+      </style>
+      </head>
+      <body>
+      <main>
+        <h1 id="titre"></h1>
+        <p class="sub" id="sous"></p>
+        <ul class="grid" id="liste"></ul>
+        <p class="note" id="note"></p>
+      </main>
+      <dialog id="dlg" aria-labelledby="dt">
+        <img id="di" alt="">
+        <div class="dl"><strong id="dt"></strong><button type="button" id="ferme">Fermer</button></div>
+      </dialog>
+      <script>
+      (function () {
+        "use strict";
+        var DATA = __DONNEES__;
+        var $ = function (i) { return document.getElementById(i); };
+        var dlg = $("dlg"), dernier = null;
+        $("titre").textContent = DATA.titre;
+        $("sous").textContent = DATA.items.length ? DATA.items.length + " photo(s). Relancez le workflow pour en voir d'autres : elles sont tirées au hasard." : "";
+        $("note").textContent = DATA.note;
+        var liste = $("liste");
+        if (!DATA.items.length) {
+          var v = document.createElement("li"); v.className = "vide"; v.textContent = DATA.message || "Aucune photo reçue. Réessayez dans un instant."; liste.appendChild(v);
+        }
+        DATA.items.forEach(function (it) {
+          var li = document.createElement("li"); li.className = "c";
+          var b = document.createElement("button"); b.type = "button"; b.setAttribute("aria-label", "Agrandir : " + it.t);
+          var im = document.createElement("img"); im.src = it.img; im.alt = it.t; b.appendChild(im);
+          b.addEventListener("click", function () { dernier = b; $("di").src = it.img; $("di").alt = it.t; $("dt").textContent = it.t; if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", ""); });
+          li.appendChild(b);
+          var c = document.createElement("div"); c.className = "cap"; c.textContent = it.t; li.appendChild(c);
+          liste.appendChild(li);
+        });
+        function fermer() { if (dlg.close) dlg.close(); else dlg.removeAttribute("open"); if (dernier) dernier.focus(); }
+        $("ferme").addEventListener("click", fermer);
+        dlg.addEventListener("click", function (e) { if (e.target === dlg) fermer(); });
+      })();
+      </script>
+      </body>
+      </html>
+
+  # La saisie est lue dans un fichier, comparée à une liste fixe (chat/chien) puis, pour la race, à la liste officielle de
+  # dog.ceo : jamais exécutée ni insérée telle quelle dans une adresse. Seules les adresses images.dog.ceo et cdn2.thecatapi.com
+  # sont téléchargées, les fichiers doivent être de vraies images JPEG ou PNG (≤ 700 Ko chacune, ≤ 9 Mo au total).
+  - id: page
+    type: python
+    description: "Récupération des photos, génération de la page et ouverture"
+    code: |
+      import base64, json, os, pathlib, re, secrets, shutil, unicodedata, urllib.parse, urllib.request, webbrowser
+
+      def carte(titre, note):
+          print("FLOWPORTAL_RESULT=" + json.dumps({"title": titre, "rows": [], "note": note}, ensure_ascii=False))
+
+      def sans_accents(s):
+          return "".join(c for c in unicodedata.normalize("NFD", str(s).lower()) if unicodedata.category(c) != "Mn")
+
+      saisie = " ".join(pathlib.Path('output/{{run_id}}/requete.txt').read_text(encoding='utf-8').split())[:60]
+      mots = [m for m in re.split(r"[^a-z0-9]+", sans_accents(saisie)) if m]
+      ANIMAUX = ("chat", "chats", "cat", "cats", "chien", "chiens", "dog", "dogs")
+      trouve = [m for m in mots if m in ANIMAUX]
+      if not trouve:
+          carte("Animal non reconnu", "Écrivez « chat » ou « chien ». Pour un chien, ajoutez une race en anglais : chien husky, chien labrador.")
+          raise SystemExit(0)
+      chat = trouve[0] in ("chat", "chats", "cat", "cats")
+      race = " ".join(m for m in mots if m not in ANIMAUX)
+
+      EN_TETES = {"Accept": "application/json", "User-Agent": "FlowPortal/1.0 (galerie de photos d'animaux)"}
+      MAX_OCTETS_IMAGE, MAX_OCTETS_TOTAL = 700000, 9000000
+
+      def json_de(url):
+          with urllib.request.urlopen(urllib.request.Request(url, headers=EN_TETES), timeout=25) as r:
+              return json.loads(r.read(3000000).decode("utf-8"))
+
+      octets = 0
+      def image_de(url, prefixes):
+          global octets
+          if not any(url.startswith(p) for p in prefixes):
+              return None
+          try:
+              with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": EN_TETES["User-Agent"]}), timeout=25) as r:
+                  brut = r.read(MAX_OCTETS_IMAGE + 1)
+          except Exception:
+              return None
+          if len(brut) > MAX_OCTETS_IMAGE or octets + len(brut) > MAX_OCTETS_TOTAL:
+              return None
+          if brut[:3] == b"\xff\xd8\xff":
+              mime = "image/jpeg"
+          elif brut[:8] == b"\x89PNG\r\n\x1a\n":
+              mime = "image/png"
+          else:
+              return None
+          octets += len(brut)
+          return "data:" + mime + ";base64," + base64.b64encode(brut).decode("ascii")
+
+      elements, message, titre = [], "", "Photos"
+      try:
+          if chat:
+              liste = json_de("https://api.thecatapi.com/v1/images/search?" + urllib.parse.urlencode({"limit": 10, "size": "small", "mime_types": "jpg,png"}))
+              for e in liste if isinstance(liste, list) else []:
+                  img = image_de(str((e or {}).get("url") or ""), ["https://cdn2.thecatapi.com/"])
+                  if img:
+                      elements.append({"t": "Chat", "img": img})
+              titre = "Chats"
+              if race:
+                  message = "Le filtre par race n'existe pas pour les chats sans clé : photos tirées au hasard."
+          else:
+              base = "https://dog.ceo/api/breeds/image/random/12"
+              titre = "Chiens"
+              if race:
+                  toutes = (json_de("https://dog.ceo/api/breeds/list/all").get("message") or {})
+                  mots_r = race.split()
+                  cible = None
+                  for maitre, subs in toutes.items():
+                      if len(mots_r) == 1 and mots_r[0] == maitre:
+                          cible = maitre
+                          break
+                      if len(mots_r) == 2 and ((mots_r[0] == maitre and mots_r[1] in subs) or (mots_r[1] == maitre and mots_r[0] in subs)):
+                          sub = mots_r[1] if mots_r[0] == maitre else mots_r[0]
+                          cible = maitre + "/" + sub
+                          break
+                      if len(mots_r) == 1 and mots_r[0] in subs:
+                          cible = maitre + "/" + mots_r[0]
+                  if not cible:
+                      carte("Race inconnue", "Race « " + race + " » introuvable (noms en anglais : husky, labrador, beagle, poodle…). Écrivez seulement « chien » pour des chiens au hasard.")
+                      raise SystemExit(0)
+                  base = "https://dog.ceo/api/breed/" + cible + "/images/random/12"
+                  titre = "Chiens : " + race
+              urls = (json_de(base).get("message") or [])
+              for u in urls if isinstance(urls, list) else []:
+                  img = image_de(str(u), ["https://images.dog.ceo/"])
+                  if img:
+                      m = re.search(r"/breeds/([a-z0-9-]+)/", str(u))
+                      nom = (" ".join(reversed(m.group(1).split("-"))) if m else "chien").capitalize()
+                      elements.append({"t": nom, "img": img})
+      except SystemExit:
+          raise
+      except Exception:
+          elements = []
+          message = "Le service de photos ne répond pas pour le moment. Réessayez dans un instant."
+
+      charge = {"titre": titre, "items": elements, "message": message,
+                "note": "Photos fournies par " + ("TheCatAPI" if chat else "dog.ceo (jeu de données Stanford Dogs)") + ", sans information de licence par image : à regarder pour le plaisir, ne les republiez pas sans autorisation."}
+      texte_json = json.dumps(charge, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
+      modele = pathlib.Path('output/{{run_id}}/modele.html').read_text(encoding='utf-8')
+      final = pathlib.Path('output/{{run_id}}/animaux.html')
+      final.write_text(modele.replace("__DONNEES__", texte_json), encoding='utf-8')
+      page_relative = "output/{{run_id}}/animaux.html"
+
+      base_pub = (os.environ.get("FLOWPORTAL_PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+      if base_pub.startswith("https://"):
+          page_id = secrets.token_urlsafe(16)
+          dossier = pathlib.Path("tmp/public/pages")
+          dossier.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(final, dossier / (page_id + ".html"))
+          print("FLOWPORTAL_OPEN=" + base_pub + "/api/public/page/" + page_id)
+      else:
+          print("FLOWPORTAL_OPEN=" + page_relative)
+          if not webbrowser.open_new_tab(final.resolve().as_uri()):
+              print("Photos : " + page_relative)
+      print(str(len(elements)) + " photo(s) : " + charge["titre"])
+
+  - id: fin
+    type: log
+    level: success
+    message: "Photos « {{saisie.output}} » : page ouverte dans un nouvel onglet."

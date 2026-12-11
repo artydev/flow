@@ -1,0 +1,271 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Scanner un produit alimentaire"
+category: Santé
+description: >-
+  Scanne le code-barres d'un produit avec la caméra et affiche aussitôt sa fiche Open Food Facts : Nutri-Score,
+  NOVA (degré de transformation), Eco-Score, repères pour 100 g (énergie, graisses, sucres, sel), ingrédients et
+  additifs. Un profil à cocher (gluten, lait, œufs, arachides, fruits à coque, végétarien, végan…) indique si le
+  produit convient, doit être vérifié ou ne convient pas, et dit quand les données sont insuffisantes. Pas de copier-
+  coller : le numéro scanné est utilisé directement ; une saisie manuelle existe pour les navigateurs sans lecture
+  automatique (Chrome requis). Le numéro est envoyé à Open Food Facts (données collaboratives sous licence ODbL,
+  parfois incomplètes : l'étiquette fait foi pour une allergie) ; aucune image n'est enregistrée ni envoyée.
+  Demande le correctif serveur « caméra » à jour (patch_api.py : marqueurs flowportal:camera et
+  flowportal:openfoodfacts) pour la page publique.
+
+steps:
+
+  - id: modele
+    type: file_write
+    description: "Écriture de la page"
+    path: output/{{run_id}}/produit.html
+    content: |
+      <!DOCTYPE html>
+      <html lang="fr">
+      <!-- flowportal:camera -->
+      <!-- flowportal:openfoodfacts -->
+      <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Scanner un produit alimentaire</title>
+      <style>
+        :root { color-scheme: light dark; --bg:#f4f5f2; --carte:#fff; --texte:#1c211a; --doux:#566052; --bord:#cfd6ca; --accent:#1f6b3a; --accent-texte:#fff; --ko:#b3261e; --ok:#1d6b3a; --att:#8a5a00; --focus:#0b57d0; }
+        @media (prefers-color-scheme: dark) { :root { --bg:#12160f; --carte:#1b2118; --texte:#eef3ea; --doux:#b4bfae; --bord:#3b4636; --accent:#7fd69b; --accent-texte:#0c2a17; --ko:#ff9b92; --ok:#8be0a9; --att:#f1c36b; --focus:#8ab4ff; } }
+        * { box-sizing:border-box; }
+        body { margin:0; background:var(--bg); color:var(--texte); font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; padding:18px 14px 40px; }
+        [hidden] { display:none !important; }
+        main { max-width:36rem; margin:0 auto; }
+        h1 { font-size:1.6rem; line-height:1.2; margin:0 0 12px; } h2 { font-size:1.1rem; margin:0 0 8px; }
+        .carte { background:var(--carte); border:1px solid var(--bord); border-radius:14px; padding:16px; margin:0 0 14px; }
+        .visee { position:relative; background:#000; border-radius:12px; overflow:hidden; aspect-ratio:4/3; }
+        #v { width:100%; height:100%; object-fit:cover; display:block; }
+        .cadre { position:absolute; inset:22% 10%; border:3px solid rgba(255,255,255,.85); border-radius:12px; box-shadow:0 0 0 999px rgba(0,0,0,.35); pointer-events:none; }
+        #etat { margin:10px 0 0; font-weight:600; min-height:3em; } #etat.ko { color:var(--ko); }
+        .actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:10px; }
+        button, .lien { font:inherit; font-weight:700; border-radius:12px; padding:10px 18px; cursor:pointer; border:2px solid var(--accent); background:transparent; color:var(--texte); text-decoration:none; display:inline-block; }
+        button.plein { background:var(--accent); color:var(--accent-texte); }
+        form { display:flex; gap:8px; flex-wrap:wrap; } label.l { display:block; width:100%; font-weight:600; }
+        input[type=text] { flex:1 1 12rem; font:inherit; padding:10px 12px; border-radius:10px; border:2px solid var(--bord); background:var(--bg); color:var(--texte); }
+        .nom { font-size:1.3rem; font-weight:800; margin:0; } .marque { color:var(--doux); margin:0 0 10px; }
+        .scores { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 12px; }
+        .score { border-radius:10px; padding:8px 12px; font-weight:700; line-height:1.25; border:2px solid transparent; }
+        .score small { display:block; font-weight:400; font-size:.8rem; }
+        .gA, .gE { color:#fff; } .gA { background:#03743b; } .gB { background:#85bb2f; color:#111; } .gC { background:#fecb02; color:#111; } .gD { background:#ee8100; color:#111; } .gE { background:#d2371a; }
+        .gx { background:var(--bg); border-color:var(--bord); color:var(--doux); }
+        .verdict { border-radius:12px; padding:12px 14px; margin:0 0 12px; font-weight:700; border:2px solid; }
+        .verdict.ok { color:var(--ok); border-color:var(--ok); } .verdict.ko { color:var(--ko); border-color:var(--ko); } .verdict.att { color:var(--att); border-color:var(--att); }
+        ul.pf { list-style:none; margin:0 0 12px; padding:0; } ul.pf li { padding:4px 0; border-top:1px solid var(--bord); display:flex; justify-content:space-between; gap:10px; }
+        table { width:100%; border-collapse:collapse; font-size:.95rem; font-variant-numeric:tabular-nums; } th, td { text-align:right; padding:5px 6px; border-bottom:1px solid var(--bord); } th:first-child, td:first-child { text-align:left; }
+        .chk { display:grid; grid-template-columns:repeat(auto-fit,minmax(9rem,1fr)); gap:4px 12px; } .chk label { display:flex; gap:8px; align-items:center; font-weight:400; }
+        .chk input { width:1.15rem; height:1.15rem; }
+        details { margin:8px 0 0; } summary { cursor:pointer; font-weight:600; }
+        .note { color:var(--doux); font-size:.9rem; margin:0; }
+        :focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+      </style>
+      </head>
+      <body>
+      <main>
+        <h1>Scanner un produit alimentaire</h1>
+        <section class="carte" aria-label="Caméra">
+          <div class="visee" id="zone" hidden><video id="v" playsinline muted></video><div class="cadre"></div></div>
+          <p id="etat" role="status">Touchez « Scanner un produit », autorisez la caméra, puis placez le code-barres dans le cadre.</p>
+          <div class="actions"><button id="go" class="plein" type="button">Scanner un produit</button><button id="stop" type="button" hidden>Arrêter</button><button id="lampe" type="button" hidden aria-pressed="false">Lampe</button></div>
+        </section>
+
+        <section class="carte" id="fiche" aria-live="polite" hidden></section>
+
+        <section class="carte">
+          <h2>Mon profil</h2>
+          <p class="note" style="margin-bottom:8px">Cochez ce que vous devez ou voulez éviter : la fiche vous dira si le produit est compatible. Enregistré sur cet appareil seulement.</p>
+          <div class="chk" id="profil"></div>
+        </section>
+
+        <section class="carte">
+          <h2>Pas de caméra ? Saisissez le numéro</h2>
+          <form id="form"><label class="l" for="saisie">Chiffres sous le code-barres (8, 12, 13 ou 14)</label><input type="text" id="saisie" inputmode="numeric" autocomplete="off"><button type="submit" class="plein">Chercher</button></form>
+          <p class="note" id="retour" role="status" style="margin-top:8px"></p>
+        </section>
+
+        <p class="note">Données : <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener noreferrer">Open Food Facts</a>, base collaborative sous licence ODbL. Elles peuvent être incomplètes ou périmées : pour une allergie, fiez-vous toujours à l'étiquette du produit. Le numéro scanné est envoyé à Open Food Facts pour trouver la fiche ; la caméra sert seulement à lire le code et aucune image n'est enregistrée ni envoyée. La lecture automatique demande Chrome (Android ou ordinateur).</p>
+      </main>
+      <script>
+      (function () {
+        "use strict";
+        function $(i) { return document.getElementById(i); }
+        var API = "https://world.openfoodfacts.org/api/v2/product/";
+        var FIELDS = "code,product_name,product_name_fr,brands,quantity,nutriscore_grade,nova_group,ecoscore_grade,allergens_tags,traces_tags,additives_tags,ingredients_text_fr,ingredients_text,ingredients_analysis_tags,nutriments,nutrient_levels";
+        var ALLERGENES = [["gluten", "Gluten"], ["milk", "Lait"], ["eggs", "Œufs"], ["peanuts", "Arachides"], ["nuts", "Fruits à coque"], ["soybeans", "Soja"], ["fish", "Poisson"], ["crustaceans", "Crustacés"], ["molluscs", "Mollusques"], ["celery", "Céleri"], ["mustard", "Moutarde"], ["sesame-seeds", "Sésame"], ["sulphur-dioxide-and-sulphites", "Sulfites"], ["lupin", "Lupin"]];
+        var REGIMES = [["vegetarian", "Végétarien"], ["vegan", "Végan"]];
+        var NOVA = { 1: "aliment brut ou peu transformé", 2: "ingrédient culinaire", 3: "aliment transformé", 4: "ultra-transformé" };
+        var NIVEAU = { low: "faible", moderate: "modérée", high: "élevée" };
+        var video = $("v"), flux = null, detecteur = null, actif = false, planif = null, ts = 0, occupe = false, lampeOn = false, cache = {}, courant = null;
+        var profil = {};
+        try { profil = JSON.parse(localStorage.getItem("fp-off-profil") || "{}") || {}; } catch (e) { profil = {}; }
+
+        function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
+        function dire(t, ko) { $("etat").textContent = t; $("etat").className = ko ? "ko" : ""; }
+        function nb(x, d) { return new Intl.NumberFormat("fr-FR", { maximumFractionDigits: d == null ? 1 : d }).format(x); }
+        function cleValide(c) {
+          if (!/^\d+$/.test(c) || [8, 12, 13, 14].indexOf(c.length) < 0) return false;
+          var s = 0, i, n = c.length - 1;
+          for (i = 0; i < n; i++) s += +c[n - 1 - i] * (i % 2 === 0 ? 3 : 1);
+          return (10 - s % 10) % 10 === +c[n];
+        }
+        function tags(l) { return (l || []).map(function (t) { return String(t).replace(/^[a-z]{2}:/, ""); }); }
+
+        // ---- profil -----------------------------------------------------------------
+        function sauver() { try { localStorage.setItem("fp-off-profil", JSON.stringify(profil)); } catch (e) { /* stockage indisponible */ } }
+        ALLERGENES.concat(REGIMES).forEach(function (a) {
+          var l = el("label"), c = el("input"); c.type = "checkbox"; c.checked = !!profil[a[0]];
+          c.addEventListener("change", function () { profil[a[0]] = c.checked; sauver(); if (courant) afficher(courant); });
+          l.appendChild(c); l.appendChild(document.createTextNode(a[1])); $("profil").appendChild(l);
+        });
+
+        // ---- verdict ----------------------------------------------------------------
+        function verdict(p) {
+          var al = tags(p.allergens_tags), tr = tags(p.traces_tags), an = tags(p.ingredients_analysis_tags);
+          var connu = !!(p.ingredients_text_fr || p.ingredients_text) || al.length > 0, res = [];
+          ALLERGENES.forEach(function (a) {
+            if (!profil[a[0]]) return;
+            res.push([a[1], al.indexOf(a[0]) >= 0 ? "contient" : tr.indexOf(a[0]) >= 0 ? "traces" : connu ? "ok" : "inconnu"]);
+          });
+          REGIMES.forEach(function (r) {
+            if (!profil[r[0]]) return;
+            var oui = an.indexOf(r[0]) >= 0, non = an.indexOf("non-" + r[0]) >= 0, peut = an.indexOf("maybe-" + r[0]) >= 0;
+            res.push([r[1], oui ? "ok" : non ? "contient" : peut ? "traces" : "inconnu"]);
+          });
+          return res;
+        }
+        var TXT = { contient: "Ne convient pas", traces: "À vérifier", ok: "Rien de signalé", inconnu: "Données insuffisantes" };
+        var TXT_ALL = { contient: "Contient", traces: "Traces possibles", ok: "Rien de signalé", inconnu: "Données insuffisantes" };
+
+        // ---- fiche ------------------------------------------------------------------
+        function badge(classe, titre, sous) { var b = el("div", "score " + classe); b.appendChild(document.createTextNode(titre)); b.appendChild(el("small", null, sous)); return b; }
+        function grade(g) { g = String(g || "").toLowerCase(); return /^[a-e]$/.test(g) ? g.toUpperCase() : ""; }
+        function afficher(p) {
+          courant = p; var f = $("fiche"); f.textContent = ""; f.hidden = false;
+          f.appendChild(el("p", "nom", p.product_name_fr || p.product_name || "Produit sans nom"));
+          f.appendChild(el("p", "marque", [p.brands, p.quantity].filter(Boolean).join(" · ") || "Marque non renseignée"));
+          var v = verdict(p);
+          if (v.length) {
+            var pire = v.some(function (x) { return x[1] === "contient"; }) ? "ko" : v.some(function (x) { return x[1] === "traces" || x[1] === "inconnu"; }) ? "att" : "ok";
+            f.appendChild(el("div", "verdict " + pire, pire === "ko" ? "Attention : ce produit ne convient pas à votre profil." : pire === "att" ? "À vérifier sur l'étiquette : les données ne permettent pas de conclure." : "Rien de signalé pour votre profil."));
+            var ul = el("ul", "pf"); v.forEach(function (x) { var li = el("li"); li.appendChild(el("span", null, x[0])); li.appendChild(el("strong", null, TXT_ALL[x[1]])); ul.appendChild(li); }); f.appendChild(ul);
+          } else f.appendChild(el("p", "note", "Choisissez votre profil plus bas pour savoir si ce produit vous convient."));
+          var s = el("div", "scores"), ns = grade(p.nutriscore_grade), nv = +p.nova_group, ec = grade(p.ecoscore_grade);
+          s.appendChild(badge(ns ? "g" + ns : "gx", "Nutri-Score " + (ns || "non calculé"), "qualité nutritionnelle"));
+          s.appendChild(badge(nv >= 1 && nv <= 4 ? (nv === 4 ? "gE" : nv === 3 ? "gD" : nv === 2 ? "gB" : "gA") : "gx", "NOVA " + (nv >= 1 && nv <= 4 ? nv : "non calculé"), nv >= 1 && nv <= 4 ? NOVA[nv] : "transformation"));
+          s.appendChild(badge(ec ? "g" + ec : "gx", "Eco-Score " + (ec || "non calculé"), "impact environnemental"));
+          f.appendChild(s);
+          var n = p.nutriments || {}, lv = p.nutrient_levels || {}, lignes = [["Énergie", n["energy-kcal_100g"], " kcal", null, 0], ["Matières grasses", n.fat_100g, " g", lv.fat, 1], ["dont saturées", n["saturated-fat_100g"], " g", lv["saturated-fat"], 1], ["Sucres", n.sugars_100g, " g", lv.sugars, 1], ["Sel", n.salt_100g, " g", lv.salt, 2], ["Protéines", n.proteins_100g, " g", null, 1]];
+          var t = el("table"), th = el("thead"), tr = el("tr"); ["Pour 100 g", "Quantité", "Niveau"].forEach(function (h) { var c = el("th", null, h); c.scope = "col"; tr.appendChild(c); }); th.appendChild(tr); t.appendChild(th);
+          var tb = el("tbody"), vu = 0;
+          lignes.forEach(function (l) { if (typeof l[1] !== "number") return; vu++; var r = el("tr"); r.appendChild(el("td", null, l[0])); r.appendChild(el("td", null, nb(l[1], l[4]) + l[2])); r.appendChild(el("td", null, NIVEAU[l[3]] || "")); tb.appendChild(r); });
+          if (vu) { t.appendChild(tb); f.appendChild(t); } else f.appendChild(el("p", "note", "Valeurs nutritionnelles non renseignées."));
+          var ing = p.ingredients_text_fr || p.ingredients_text, ad = tags(p.additives_tags);
+          var d = el("details"); d.appendChild(el("summary", null, "Ingrédients et additifs"));
+          d.appendChild(el("p", null, ing || "Ingrédients non renseignés."));
+          d.appendChild(el("p", "note", ad.length ? "Additifs signalés : " + ad.map(function (a) { return a.toUpperCase(); }).join(", ") + "." : "Aucun additif signalé."));
+          f.appendChild(d);
+          var a = el("a", "lien", "Voir la fiche sur Open Food Facts"); a.href = "https://world.openfoodfacts.org/product/" + encodeURIComponent(p.code || ""); a.target = "_blank"; a.rel = "noopener noreferrer"; a.style.marginTop = "12px"; f.appendChild(a);
+        }
+        function charger(code) {
+          if (!cleValide(code)) { $("retour").textContent = "Ce numéro n'est pas un code-barres valide."; return Promise.resolve(); }
+          if (cache[code]) { afficher(cache[code]); return Promise.resolve(); }
+          occupe = true; dire("Recherche du produit " + code + "…", false);
+          var ctl = typeof AbortController === "function" ? new AbortController() : null, delai = setTimeout(function () { if (ctl) ctl.abort(); }, 10000);
+          return fetch(API + encodeURIComponent(code) + ".json?fields=" + FIELDS, { signal: ctl ? ctl.signal : undefined, cache: "no-store" })
+            .then(function (r) { if (r.status === 404) return { status: 0 }; if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+            .then(function (j) {
+              clearTimeout(delai);
+              if (!j || j.status !== 1 || !j.product) {
+                var f = $("fiche"); f.textContent = ""; f.hidden = false; courant = null;
+                f.appendChild(el("p", "nom", "Produit inconnu"));
+                f.appendChild(el("p", null, "Le code " + code + " n'est pas (encore) dans Open Food Facts. Vous pouvez l'y ajouter depuis le site pour aider les prochains."));
+                var a = el("a", "lien", "Ajouter ce produit"); a.href = "https://world.openfoodfacts.org/product/" + encodeURIComponent(code); a.target = "_blank"; a.rel = "noopener noreferrer"; f.appendChild(a);
+                dire("Produit non trouvé.", true); return;
+              }
+              j.product.code = j.product.code || code; cache[code] = j.product; afficher(j.product); dire("Produit trouvé. Scannez-en un autre quand vous voulez.", false);
+              if (navigator.vibrate) { try { navigator.vibrate(60); } catch (e) { /* rien */ } }
+            })
+            .catch(function () { clearTimeout(delai); dire("Impossible de joindre Open Food Facts. Vérifiez votre connexion et réessayez.", true); })
+            .then(function () { occupe = false; });
+        }
+
+        // ---- caméra -----------------------------------------------------------------
+        function boucle() {
+          if (!actif) return;
+          var t = performance.now();
+          if (!occupe && t - ts > 150 && video.readyState >= 2) {
+            ts = t;
+            detecteur.detect(video).then(function (rs) {
+              for (var i = 0; rs && i < rs.length; i++) { var c = rs[i].rawValue || ""; if (/^\d+$/.test(c) && cleValide(c) && c !== (courant && courant.code)) { charger(c); break; } }
+            }, function () { /* image non lisible */ });
+          }
+          planif = requestAnimationFrame(boucle);
+        }
+        function arreter() {
+          actif = false; if (planif) cancelAnimationFrame(planif);
+          if (flux) { flux.getTracks().forEach(function (p) { p.stop(); }); flux = null; }
+          video.srcObject = null; $("zone").hidden = true; $("go").hidden = false; $("stop").hidden = true; $("lampe").hidden = true; lampeOn = false; $("lampe").setAttribute("aria-pressed", "false");
+        }
+        function demarrer() {
+          if (!("BarcodeDetector" in window)) { dire("Ce navigateur ne sait pas lire les codes-barres. Utilisez Chrome sur Android ou sur ordinateur, ou saisissez le numéro plus bas.", true); return; }
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { dire("La caméra n'est pas disponible dans cette page (il faut une connexion https ou le réseau local).", true); return; }
+          $("go").disabled = true; dire("Autorisation de la caméra…", false);
+          var pf = window.BarcodeDetector.getSupportedFormats ? window.BarcodeDetector.getSupportedFormats() : Promise.resolve([]);
+          pf.then(function (f) { var cod = (f || []).filter(function (x) { return ["ean_13", "ean_8", "upc_a", "upc_e", "itf"].indexOf(x) >= 0; }); detecteur = cod.length ? new window.BarcodeDetector({ formats: cod }) : new window.BarcodeDetector(); })
+            .then(function () { return navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); })
+            .then(function (s) { flux = s; video.srcObject = s; $("zone").hidden = false; return video.play(); })
+            .then(function () {
+              actif = true; $("go").disabled = false; $("go").hidden = true; $("stop").hidden = false;
+              var c = flux.getVideoTracks()[0].getCapabilities ? flux.getVideoTracks()[0].getCapabilities() : null; $("lampe").hidden = !(c && c.torch);
+              dire("Placez le code-barres du produit dans le cadre, à 10-20 cm, bien éclairé.", false); planif = requestAnimationFrame(boucle);
+            })
+            .catch(function (e) {
+              arreter(); $("go").disabled = false; var n = e && e.name;
+              dire(n === "NotAllowedError" || n === "SecurityError" ? "L'accès à la caméra est refusé. Autorisez-le dans les réglages du navigateur, ou saisissez le numéro plus bas." : n === "NotFoundError" ? "Aucune caméra n'a été trouvée sur cet appareil." : "La caméra ne peut pas démarrer (" + (n || "erreur") + ").", true);
+            });
+        }
+        $("go").addEventListener("click", demarrer);
+        $("stop").addEventListener("click", function () { arreter(); dire("Scan arrêté.", false); });
+        $("lampe").addEventListener("click", function () {
+          var p = flux && flux.getVideoTracks()[0]; if (!p) return; lampeOn = !lampeOn;
+          p.applyConstraints({ advanced: [{ torch: lampeOn }] }).then(function () { $("lampe").setAttribute("aria-pressed", String(lampeOn)); }, function () { lampeOn = false; dire("La lampe ne peut pas être allumée sur cet appareil.", true); });
+        });
+        $("form").addEventListener("submit", function (e) {
+          e.preventDefault(); var c = $("saisie").value.replace(/[\s-]/g, "");
+          if (!/^\d+$/.test(c)) { $("retour").textContent = "Saisissez uniquement des chiffres."; return; }
+          if ([8, 12, 13, 14].indexOf(c.length) < 0) { $("retour").textContent = "Un code-barres a 8, 12, 13 ou 14 chiffres ; vous en avez saisi " + c.length + "."; return; }
+          if (!cleValide(c)) { $("retour").textContent = "Ce numéro n'est pas valide (le dernier chiffre de contrôle ne correspond pas). Vérifiez chaque chiffre."; return; }
+          $("retour").textContent = ""; if (actif) arreter();            // une saisie manuelle arrête le scan, sinon il remplacerait la fiche
+          charger(c);
+        });
+        window.addEventListener("pagehide", arreter);
+      })();
+      </script>
+      </body>
+      </html>
+
+  - id: page
+    type: python
+    description: "Ouverture de la page"
+    code: |
+      import os, pathlib, secrets, shutil, webbrowser
+
+      page = "output/{{run_id}}/produit.html"
+      base = (os.environ.get("FLOWPORTAL_PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+      if base.startswith("https://"):
+          page_id = secrets.token_urlsafe(16)
+          dossier = pathlib.Path("tmp/public/pages")
+          dossier.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(page, dossier / (page_id + ".html"))
+          print("FLOWPORTAL_OPEN=" + base + "/api/public/page/" + page_id)
+      else:
+          print("FLOWPORTAL_OPEN=" + page)
+          if not webbrowser.open_new_tab(pathlib.Path(page).resolve().as_uri()):
+              print("Scanner de produit : " + page)
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Scanner de produit ouvert"

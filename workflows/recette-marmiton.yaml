@@ -1,0 +1,569 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Fiche recette (Marmiton)"
+category: Cuisine
+description: >-
+  Cherchez un plat ou un ingrédient (ou collez l'adresse d'une recette Marmiton) : la page affiche jusqu'à cinq
+  recettes sous forme de fiche lisible, avec le nombre de personnes réglable (les quantités sont recalculées), des
+  cases à cocher pour les ingrédients et les étapes, et un bouton d'impression. Les recettes sont lues sur marmiton.org
+  avec retenue (une requête à la fois, délai d'une seconde, robots.txt respecté, une seule page de résultats) ; chaque
+  fiche cite l'auteur et renvoie vers la recette d'origine. La mise en page est personnelle : elle n'imite pas celle de
+  Marmiton et n'est pas affiliée au site. Le site peut refuser les requêtes venant du serveur ; dans ce cas la carte
+  l'indique. À ne pas publier sur la page publique avant d'avoir vérifié les conditions d'utilisation de Marmiton.
+  Avec FLOWPORTAL_PUBLIC_BASE_URL (https) la page est servie à une adresse aléatoire (expire après 15 minutes).
+
+steps:
+
+  - id: recherche
+    type: user_input
+    description: "Plat, ingrédient ou adresse"
+    prompt: "Quelle recette ? (ex : tarte aux pommes, quiche sans pâte, ou l'adresse d'une recette Marmiton)"
+    default: "tarte aux pommes"
+    required: true
+    save_as: output/{{run_id}}/recherche.txt
+
+  - id: modele
+    type: file_write
+    description: "Écriture du modèle de la fiche"
+    path: 'output/{{run_id}}/modele.html'
+    content: |
+      <!DOCTYPE html>
+      <html lang="fr">
+      <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Fiche recette</title>
+      <style>
+        :root { color-scheme: light dark; --bg:#f3f4f7; --carte:#fff; --texte:#241a2b; --doux:#5b5163; --bord:#d6d2dc; --accent:#5a2a62; --accent-texte:#fff; --cit:#f2d94e; --focus:#0b57d0; }
+        @media (prefers-color-scheme: dark) { :root { --bg:#16121a; --carte:#1f1a25; --texte:#f1ecf4; --doux:#b9afc2; --bord:#43394c; --accent:#d9a6e0; --accent-texte:#1b0f1e; --cit:#c9ae1e; --focus:#8ab4ff; } }
+        * { box-sizing:border-box; }
+        body { margin:0; background:var(--bg); color:var(--texte); font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; padding:20px 14px 40px; }
+        [hidden] { display:none !important; }
+        main { max-width:62rem; margin:0 auto; }
+        .recherche { color:var(--doux); margin:0 0 10px; font-size:.95rem; }
+        nav.resultats { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 16px; padding:0; list-style:none; }
+        nav.resultats button { font:inherit; font-size:.95rem; color:var(--texte); background:var(--carte); border:2px solid var(--bord); border-radius:999px; padding:6px 14px; cursor:pointer; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        nav.resultats button[aria-current="true"] { border-color:var(--accent); background:var(--accent); color:var(--accent-texte); font-weight:700; }
+        article { background:var(--carte); border:1px solid var(--bord); border-radius:14px; padding:22px; }
+        h1 { font:700 2rem/1.2 Georgia,"Iowan Old Style","Palatino Linotype",serif; margin:0 0 6px; overflow-wrap:anywhere; }
+        .auteur { margin:0 0 14px; color:var(--doux); }
+        .puces { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 16px; padding:0; list-style:none; }
+        .puces li { border:2px solid var(--bord); border-radius:10px; padding:4px 11px; font-size:.95rem; }
+        .puces strong { font-weight:700; }
+        .desc { margin:0 0 18px; color:var(--doux); }
+        .colonnes { display:grid; gap:26px; grid-template-columns:1fr; }
+        @media (min-width:760px) { .colonnes { grid-template-columns:minmax(16rem,1fr) 1.6fr; } .ing { position:sticky; top:12px; align-self:start; } }
+        h2 { font:700 1.25rem/1.3 Georgia,"Iowan Old Style","Palatino Linotype",serif; margin:0 0 10px; padding-bottom:6px; border-bottom:3px solid var(--cit); display:inline-block; }
+        .portions { display:flex; align-items:center; gap:10px; margin:0 0 12px; }
+        .portions button { font:inherit; font-weight:700; width:2.4rem; height:2.4rem; border-radius:50%; border:2px solid var(--accent); background:transparent; color:var(--texte); cursor:pointer; }
+        .portions button:disabled { opacity:.5; cursor:default; border-color:var(--bord); }
+        .portions output { min-width:7.5rem; text-align:center; font-weight:700; }
+        ul.liste, ol.etapes { margin:0; padding:0; list-style:none; }
+        ul.liste li { padding:6px 0; border-bottom:1px dashed var(--bord); }
+        ol.etapes { counter-reset:etape; }
+        ol.etapes li { counter-increment:etape; padding:10px 0 10px 3rem; position:relative; border-bottom:1px dashed var(--bord); }
+        ol.etapes li::before { content:counter(etape); position:absolute; left:0; top:10px; width:2.1rem; height:2.1rem; border-radius:50%; background:var(--accent); color:var(--accent-texte); font-weight:700; display:grid; place-items:center; }
+        label.coche { display:flex; gap:10px; align-items:flex-start; cursor:pointer; }
+        label.coche input { width:1.2rem; height:1.2rem; margin-top:.25rem; accent-color:var(--accent); flex:none; }
+        label.coche input:checked + span { text-decoration:line-through; color:var(--doux); }
+        .note { color:var(--doux); font-size:.9rem; margin:10px 0 0; }
+        .actions { display:flex; flex-wrap:wrap; gap:10px; margin:18px 0 0; }
+        .btn { font:inherit; font-weight:700; color:var(--accent-texte); background:var(--accent); border:2px solid var(--accent); border-radius:10px; padding:9px 18px; cursor:pointer; text-decoration:none; display:inline-block; }
+        .btn.sec { background:transparent; color:var(--texte); }
+        .source { margin:22px 0 0; padding-top:14px; border-top:1px solid var(--bord); color:var(--doux); font-size:.9rem; }
+        :focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+        @media (forced-colors: active) { .btn, nav.resultats button, article { border-color:ButtonText; } ol.etapes li::before { forced-color-adjust:none; background:Highlight; color:HighlightText; } }
+        @media print { body { background:#fff; color:#000; padding:0; } nav.resultats, .actions, .portions button { display:none !important; } article { border:none; padding:0; } .ing { position:static; } }
+      </style>
+      </head>
+      <body>
+      <main>
+        <p class="recherche" id="recherche"></p>
+        <nav class="resultats" id="nav" aria-label="Recettes trouvées" hidden></nav>
+        <article id="fiche" aria-live="polite"></article>
+      </main>
+      <script>
+      (function () {
+        "use strict";
+        var D = __DONNEES__, R = (D && D.recettes) || [], cur = 0, nb = 0;
+        var DIFF = { 1: "très facile", 2: "facile", 3: "moyenne", 4: "difficile" }, BUD = { 1: "bon marché", 2: "moyen", 3: "assez cher" };
+        function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined && txt !== null) e.textContent = txt; return e; }
+        function lienSur(u) { return typeof u === "string" && /^https:\/\/www\.marmiton\.org\/recettes\/[A-Za-z0-9_%.\-]+\.aspx$/.test(u); }
+
+        function nombre(s) {
+          var m;
+          if ((m = /^(\d+)\s+(\d+)\/(\d+)$/.exec(s))) return +m[1] + m[2] / m[3];
+          if ((m = /^(\d+)\/(\d+)$/.exec(s))) return m[1] / m[2];
+          return parseFloat(s.replace(",", "."));
+        }
+        function fmt(v) {
+          var e = Math.floor(v + 1e-9), f = v - e, T = [[0, ""], [0.25, "1/4"], [1 / 3, "1/3"], [0.5, "1/2"], [2 / 3, "2/3"], [0.75, "3/4"]], i;
+          for (i = 0; i < T.length; i++) if (Math.abs(f - T[i][0]) < 0.02) return e > 0 ? e + (T[i][1] ? " " + T[i][1] : "") : (T[i][1] || "0");
+          if (Math.abs(f - 1) < 0.02) return String(e + 1);
+          return String(Math.round(v * 100) / 100).replace(".", ",");
+        }
+        var FOURCHETTE = /^\d+(?:[.,]\d+)?\s*(?:à|a|-|–|ou)\s*\d/i, QTE = /^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?)(?![\d\/])(.*)$/;
+        function adapter(ing, facteur) {
+          var t = String(ing).trim();
+          if (facteur === 1 || FOURCHETTE.test(t)) return t;
+          var m = QTE.exec(t);
+          return m ? fmt(nombre(m[1]) * facteur) + m[2] : t;
+        }
+
+        function puce(parent, libelle, valeur) { if (valeur === null || valeur === undefined || valeur === "") return; var li = el("li"); li.appendChild(el("strong", "", libelle + " : ")); li.appendChild(document.createTextNode(valeur)); parent.appendChild(li); }
+
+        function dessiner() {
+          var r = R[cur], f = document.getElementById("fiche"), a, i;
+          while (f.firstChild) f.removeChild(f.firstChild);
+          document.title = (r.nom || "Recette") + " : fiche recette";
+          f.appendChild(el("h1", "", r.nom || "Recette sans titre"));
+          f.appendChild(el("p", "auteur", r.auteur ? "Recette de " + r.auteur + ", sur Marmiton" : "Recette publiée sur Marmiton"));
+          var puces = el("ul", "puces");
+          puce(puces, "Préparation", r.temps_preparation ? r.temps_preparation + " min" : null);
+          puce(puces, "Durée totale", r.temps_total ? r.temps_total + " min" : null);
+          puce(puces, "Difficulté", r.difficulte ? DIFF[r.difficulte] + " (" + r.difficulte + " sur 4)" : null);
+          puce(puces, "Budget", r.budget ? BUD[r.budget] + " (" + r.budget + " sur 3)" : null);
+          puce(puces, "Note", r.note ? String(r.note).replace(".", ",") + " sur 5" : null);
+          if (puces.firstChild) f.appendChild(puces);
+          if (r.description) f.appendChild(el("p", "desc", r.description));
+
+          var col = el("div", "colonnes"), ing = el("section", "ing"), et = el("section", "etapes-bloc");
+          ing.setAttribute("aria-labelledby", "t-ing"); et.setAttribute("aria-labelledby", "t-et");
+          var h = el("h2", "", "Ingrédients"); h.id = "t-ing"; ing.appendChild(h);
+          var base = r.personnes || 0; if (!nb) nb = base || 4;
+          var liste = el("ul", "liste"), temoin = false, maj = null, note = null;
+          if (base) {
+            var p = el("div", "portions"), moins = el("button", "", "−"), plus = el("button", "", "+"), sortie = el("output");
+            moins.type = plus.type = "button"; moins.setAttribute("aria-label", "Une personne de moins"); plus.setAttribute("aria-label", "Une personne de plus");
+            sortie.setAttribute("aria-live", "polite");
+            maj = function () {
+              sortie.textContent = nb + (nb > 1 ? " personnes" : " personne"); moins.disabled = nb <= 1; plus.disabled = nb >= 99;
+              var k = nb / base;
+              if (note) note.textContent = "Quantités calculées pour " + nb + (nb > 1 ? " personnes" : " personne") + " d'après une recette pour " + base + (temoin ? ". Les quantités en fourchette (par exemple 2 à 3) ne sont pas adaptées." : ".");
+              for (var j = 0; j < liste.children.length; j++) liste.children[j].querySelector("span").textContent = adapter(r.ingredients[j], k);
+            };
+            moins.addEventListener("click", function () { nb--; maj(); }); plus.addEventListener("click", function () { nb++; maj(); });
+            p.appendChild(moins); p.appendChild(sortie); p.appendChild(plus); ing.appendChild(p);
+          }
+          for (i = 0; i < (r.ingredients || []).length; i++) {
+            var li = el("li"), lab = el("label", "coche"), cb = el("input"), sp = el("span", "", r.ingredients[i]);
+            cb.type = "checkbox"; lab.appendChild(cb); lab.appendChild(sp); li.appendChild(lab); liste.appendChild(li);
+            if (FOURCHETTE.test(String(r.ingredients[i]).trim())) temoin = true;
+          }
+          ing.appendChild(liste);
+          if (base) { note = el("p", "note"); ing.appendChild(note); maj(); }
+          var h2 = el("h2", "", "Préparation"); h2.id = "t-et"; et.appendChild(h2);
+          var ol = el("ol", "etapes");
+          for (i = 0; i < (r.etapes || []).length; i++) {
+            var l2 = el("li"), lb = el("label", "coche"), c2 = el("input"), s2 = el("span", "", r.etapes[i]);
+            c2.type = "checkbox"; c2.setAttribute("aria-label", "Étape " + (i + 1) + " faite"); lb.appendChild(c2); lb.appendChild(s2); l2.appendChild(lb); ol.appendChild(l2);
+          }
+          et.appendChild(ol);
+          if (!(r.etapes || []).length) et.appendChild(el("p", "note", "Les étapes ne sont pas indiquées dans les données de la page : consultez la recette d'origine."));
+          col.appendChild(ing); col.appendChild(et); f.appendChild(col);
+
+          var act = el("div", "actions");
+          var imp = el("button", "btn sec", "Imprimer"); imp.type = "button"; imp.addEventListener("click", function () { try { window.print(); } catch (e) { /* impression indisponible */ } });
+          act.appendChild(imp);
+          if (lienSur(r.url)) { a = el("a", "btn", "Voir la recette sur Marmiton"); a.href = r.url; a.target = "_blank"; a.rel = "noopener noreferrer"; act.insertBefore(a, imp); }
+          f.appendChild(act);
+          var src = el("p", "source", "Contenu lu sur Marmiton, au nom de son auteur" + (r.auteur ? " (" + r.auteur + ")" : "") + ". Les recettes appartiennent à Marmiton et à leurs auteurs. Cette fiche est une mise en page personnelle, sans lien avec Marmiton ; elle n'est ni officielle ni approuvée par le site.");
+          f.appendChild(src);
+        }
+
+        function choisir(i) { cur = i; nb = 0; var b = document.getElementById("nav").children; for (var k = 0; k < b.length; k++) b[k].setAttribute("aria-current", k === i ? "true" : "false"); dessiner(); }
+        document.getElementById("recherche").textContent = D && D.requete ? "Recherche : " + D.requete : "";
+        if (!R.length) { document.getElementById("fiche").appendChild(el("p", "", "Aucune recette à afficher.")); return; }
+        if (R.length > 1) {
+          var nav = document.getElementById("nav"); nav.hidden = false;
+          R.forEach(function (r, i) { var b = el("button", "", r.nom || "Recette " + (i + 1)); b.type = "button"; b.title = r.nom || ""; b.addEventListener("click", function () { choisir(i); }); nav.appendChild(b); });
+        }
+        choisir(0);
+      })();
+      </script>
+      </body>
+      </html>
+
+  - id: page
+    type: python
+    description: "Lecture des recettes et ouverture de la fiche"
+    code: |
+      #!/usr/bin/env python3
+      """Recherche et lecture de recettes sur marmiton.org (bibliotheque standard uniquement).
+
+      Reecriture en Python de la bibliotheque Node « marmiton-api » (SoTrxII, licence MIT), avec des choix plus prudents :
+        - une requete a la fois, avec un delai minimal (1 s par defaut) ;
+        - le robots.txt du site est lu et respecte ;
+        - un seul page de resultats (pas de pagination) ;
+        - la recette est lue dans le JSON-LD schema.org de la page, pas dans des classes CSS qui changent ;
+        - seules les adresses de marmiton.org sont acceptees ;
+        - un User-Agent honnete, modifiable (variable MARMITON_USER_AGENT).
+
+      Les recettes appartiennent a Marmiton et a leurs auteurs : affichez toujours le titre, l'adresse et l'auteur.
+      Ce projet n'est pas affilie a Marmiton ; verifiez ses conditions d'utilisation avant tout usage public.
+
+      Usage en ligne de commande :
+          python marmiton.py rechercher "tarte aux pommes" --limite 5 --facile --minutes 45
+          python marmiton.py recette https://www.marmiton.org/recettes/recette_xxx_12345.aspx
+      """
+      from __future__ import annotations
+
+      import json
+      import os
+      import re
+      import time
+      import urllib.error
+      import urllib.parse
+      import urllib.request
+      from html.parser import HTMLParser
+      from urllib.robotparser import RobotFileParser
+
+      BASE_PAR_DEFAUT = "https://www.marmiton.org"
+      USER_AGENT_PAR_DEFAUT = "FlowPortal-Marmiton/1.0 (lecture respectueuse ; +https://github.com/artydev/flow)"
+      TAILLE_MAX = 3 * 1024 * 1024
+      LIEN_RECETTE = re.compile(r"^/recettes/recette_[A-Za-z0-9_%.\-]+_\d+\.aspx$")
+
+      DIFFICULTES = {"très facile": 1, "facile": 2, "moyenne": 3, "difficile": 4}
+      BUDGETS = {"bon marché": 1, "moyen": 2, "assez cher": 3}
+      PRIX = {"bon marche": 1, "moyen": 2, "cher": 3}
+      TYPES = {"entree": "entree", "plat": "platprincipal", "dessert": "dessert", "accompagnement": "accompagnement",
+               "sauce": "sauce", "boisson": "boisson", "confiserie": "confiserie", "conseil": "conseil"}
+      REGIMES = {"vegetarien": "1", "sans_gluten": "2", "vegan": "3", "sans_laitage": "4"}
+
+
+      class MarmitonErreur(Exception):
+          """Erreur de lecture : reseau, adresse refusee ou page inattendue."""
+
+
+      class MarmitonBloque(MarmitonErreur):
+          """Le site (ou son robots.txt) refuse la lecture : il faut s'arreter, pas insister."""
+
+
+      # ---------------------------------------------------------------- analyse HTML
+
+      class _Extracteur(HTMLParser):
+          """Recupere les blocs JSON-LD et les liens d'une page."""
+
+          def __init__(self):
+              super().__init__(convert_charrefs=True)
+              self.json_ld: list[str] = []
+              self.liens: list[str] = []
+              self._dans_ld = False
+              self._tampon: list[str] = []
+
+          def handle_starttag(self, tag, attrs):
+              a = dict(attrs)
+              if tag == "script" and (a.get("type") or "").strip().lower() == "application/ld+json":
+                  self._dans_ld, self._tampon = True, []
+              elif tag == "a" and a.get("href"):
+                  self.liens.append(a["href"].strip())
+
+          def handle_endtag(self, tag):
+              if tag == "script" and self._dans_ld:
+                  self.json_ld.append("".join(self._tampon))
+                  self._dans_ld = False
+
+          def handle_data(self, data):
+              if self._dans_ld:
+                  self._tampon.append(data)
+
+
+      def _noeuds(valeur):
+          """Parcourt un JSON-LD (objet, liste ou @graph) et renvoie tous les objets."""
+          if isinstance(valeur, list):
+              for v in valeur:
+                  yield from _noeuds(v)
+          elif isinstance(valeur, dict):
+              yield valeur
+              if "@graph" in valeur:
+                  yield from _noeuds(valeur["@graph"])
+
+
+      def _est_recette(noeud) -> bool:
+          t = noeud.get("@type")
+          return t == "Recipe" or (isinstance(t, list) and "Recipe" in t)
+
+
+      def _texte(valeur) -> str:
+          return re.sub(r"[ \t\r\f\v]+", " ", str(valeur or "")).strip()
+
+
+      def _liste_texte(valeur) -> list[str]:
+          if valeur is None:
+              return []
+          if isinstance(valeur, str):
+              return [_texte(valeur)] if _texte(valeur) else []
+          if isinstance(valeur, list):
+              sortie: list[str] = []
+              for v in valeur:
+                  sortie.extend(_liste_texte(v))
+              return sortie
+          if isinstance(valeur, dict):
+              if "itemListElement" in valeur:                      # HowToSection
+                  return _liste_texte(valeur["itemListElement"])
+              return _liste_texte(valeur.get("text") or valeur.get("name"))
+          return []
+
+
+      def _auteur(valeur) -> str:
+          if isinstance(valeur, list) and valeur:
+              valeur = valeur[0]
+          if isinstance(valeur, dict):
+              valeur = valeur.get("name")
+          return _texte(valeur)
+
+
+      def _images(valeur) -> list[str]:
+          sortie: list[str] = []
+          for v in (valeur if isinstance(valeur, list) else [valeur]):
+              if isinstance(v, dict):
+                  v = v.get("url")
+              if isinstance(v, str) and v.strip():
+                  sortie.append(v.strip())
+          return sortie
+
+
+      def duree_minutes(iso) -> int | None:
+          """« PT1H30M » -> 90. Les secondes sont ignorees ; None si la valeur est absente ou illisible."""
+          m = re.match(r"^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:\d+(?:\.\d+)?S)?)?$", str(iso or "").strip())
+          if not m or not any(m.groups()):
+              return None
+          j, h, mn = (int(x) if x else 0 for x in m.groups())
+          return j * 1440 + h * 60 + mn
+
+
+      def _personnes(valeur) -> int | None:
+          for v in (valeur if isinstance(valeur, list) else [valeur]):
+              m = re.search(r"\d+", str(v or ""))
+              if m:
+                  return int(m.group())
+          return None
+
+
+      def _etiquette(mots: list[str], table: dict[str, int]) -> int | None:
+          for mot in reversed(mots):
+              cle = mot.strip().lower()
+              if cle in table:
+                  return table[cle]
+          return None
+
+
+      def analyser_recette(html: str, url: str = "") -> dict | None:
+          """Lit une recette dans le JSON-LD d'une page. None si la page ne contient pas de recette."""
+          e = _Extracteur()
+          e.feed(html)
+          for bloc in e.json_ld:
+              try:
+                  donnees = json.loads(bloc)
+              except ValueError:
+                  continue
+              for noeud in _noeuds(donnees):
+                  if not _est_recette(noeud):
+                      continue
+                  mots = [m.strip() for m in re.split(r",\s*", str(noeud.get("keywords") or "")) if m.strip()]
+                  note = noeud.get("aggregateRating")
+                  return {
+                      "nom": _texte(noeud.get("name")),
+                      "url": url,
+                      "auteur": _auteur(noeud.get("author")) or None,
+                      "description": _texte(noeud.get("description")) or None,
+                      "ingredients": _liste_texte(noeud.get("recipeIngredient")),
+                      "etapes": _liste_texte(noeud.get("recipeInstructions")),
+                      "personnes": _personnes(noeud.get("recipeYield")),
+                      "temps_preparation": duree_minutes(noeud.get("prepTime")),
+                      "temps_total": duree_minutes(noeud.get("totalTime")),
+                      "difficulte": _etiquette(mots, DIFFICULTES),
+                      "budget": _etiquette(mots, BUDGETS),
+                      "etiquettes": mots,
+                      "images": _images(noeud.get("image")),
+                      "note": float(note["ratingValue"]) if isinstance(note, dict) and str(note.get("ratingValue", "")).replace(".", "", 1).isdigit() else None,
+                      "source": "Marmiton",
+                  }
+          return None
+
+
+      def liens_recettes(html: str, base: str = BASE_PAR_DEFAUT) -> list[str]:
+          """Adresses de recettes d'une page de resultats, dans l'ordre, sans doublon."""
+          e = _Extracteur()
+          e.feed(html)
+          hote = urllib.parse.urlsplit(base).netloc
+          vus: dict[str, None] = {}
+          for href in e.liens:
+              absolu = urllib.parse.urlsplit(urllib.parse.urljoin(base + "/", href))
+              if absolu.netloc == hote and LIEN_RECETTE.match(absolu.path):
+                  vus[urllib.parse.urlunsplit((absolu.scheme, absolu.netloc, absolu.path, "", ""))] = None
+          return list(vus)
+
+
+      def construire_requete(texte: str = "", *, prix: str | None = None, difficulte: int | None = None, type_plat: str | None = None,
+                             minutes_max: int | None = None, regimes: list[str] | None = None, sans_four: bool = False,
+                             cru: bool = False, photo: bool = False) -> list[tuple[str, str]]:
+          """Parametres de recherche (urlencode s'occupe de l'encodage : un seul passage)."""
+          q: list[tuple[str, str]] = [("aqt", texte.strip())]
+          if prix:
+              if prix not in PRIX:
+                  raise MarmitonErreur("prix inconnu : " + prix + " (" + ", ".join(PRIX) + ")")
+              q.append(("exp", str(PRIX[prix])))
+          if difficulte is not None:
+              if difficulte not in (1, 2, 3, 4):
+                  raise MarmitonErreur("difficulte : 1 (tres facile) a 4 (difficile)")
+              q.append(("dif", str(difficulte)))
+          if type_plat:
+              if type_plat not in TYPES:
+                  raise MarmitonErreur("type inconnu : " + type_plat + " (" + ", ".join(TYPES) + ")")
+              q.append(("dt", TYPES[type_plat]))
+          if minutes_max:
+              q.append(("ttlt", str(int(minutes_max))))
+          for r in regimes or []:
+              if r not in REGIMES:
+                  raise MarmitonErreur("regime inconnu : " + r + " (" + ", ".join(REGIMES) + ")")
+              q.append(("prt", REGIMES[r]))
+          if cru:
+              q.append(("rct", "3"))
+          elif sans_four:
+              q += [("rct", "2"), ("rct", "3")]
+          if photo:
+              q.append(("pht", "1"))
+          return q
+
+
+      # ---------------------------------------------------------------- acces reseau
+
+      class Client:
+          def __init__(self, base: str = BASE_PAR_DEFAUT, user_agent: str | None = None, delai_min: float = 1.0, delai_reseau: float = 15.0):
+              self.base = base.rstrip("/")
+              self.hote = urllib.parse.urlsplit(self.base).netloc
+              self.user_agent = user_agent or os.environ.get("MARMITON_USER_AGENT") or USER_AGENT_PAR_DEFAUT
+              env = os.environ.get("MARMITON_MIN_INTERVAL_MS")
+              self.delai_min = max(0.0, float(env) / 1000) if env else delai_min
+              self.delai_reseau = delai_reseau
+              self._dernier = 0.0
+              self._robots: RobotFileParser | None = None
+
+          # -- bas niveau
+          def _attendre(self):
+              reste = self._dernier + self.delai_min - time.monotonic()
+              if reste > 0:
+                  time.sleep(reste)
+              self._dernier = time.monotonic()
+
+          def _telecharger(self, url: str) -> tuple[int, str]:
+              self._attendre()
+              requete = urllib.request.Request(url, headers={"User-Agent": self.user_agent, "Accept": "text/html,application/xhtml+xml",
+                                                             "Accept-Language": "fr-FR,fr;q=0.9"})
+              try:
+                  with urllib.request.urlopen(requete, timeout=self.delai_reseau) as r:
+                      brut = r.read(TAILLE_MAX + 1)
+                      if len(brut) > TAILLE_MAX:
+                          raise MarmitonErreur("page trop volumineuse")
+                      charset = r.headers.get_content_charset() or "utf-8"
+                      return r.status, brut.decode(charset, errors="replace")
+              except urllib.error.HTTPError as erreur:
+                  return erreur.code, ""
+              except (urllib.error.URLError, TimeoutError, OSError) as erreur:
+                  raise MarmitonErreur("reseau : " + str(getattr(erreur, "reason", erreur))) from None
+
+          def _verifier_adresse(self, url: str) -> str:
+              p = urllib.parse.urlsplit(url)
+              if p.scheme != urllib.parse.urlsplit(self.base).scheme or p.netloc != self.hote:
+                  raise MarmitonErreur("adresse refusee : seules les adresses de " + self.hote + " sont acceptees")
+              return url
+
+          def _autorise(self, url: str):
+              if self._robots is None:
+                  statut, texte = self._telecharger(self.base + "/robots.txt")
+                  rp = RobotFileParser()
+                  if statut == 200:
+                      rp.parse(texte.splitlines())
+                  elif 400 <= statut < 500:
+                      rp.parse([])                                  # pas de robots.txt : tout est permis
+                  else:
+                      raise MarmitonBloque("robots.txt illisible (HTTP %d) : par prudence, rien n'est lu" % statut)
+                  self._robots = rp
+              if not self._robots.can_fetch(self.user_agent, url):
+                  raise MarmitonBloque("cette page est interdite par le robots.txt du site")
+
+          def _page(self, url: str) -> str:
+              self._verifier_adresse(url)
+              self._autorise(url)
+              statut, texte = self._telecharger(url)
+              if statut in (403, 429):
+                  raise MarmitonBloque("le site refuse les requetes (HTTP %d) : reessayez plus tard, ne forcez pas" % statut)
+              if statut != 200:
+                  raise MarmitonErreur("le site repond HTTP %d" % statut)
+              return texte
+
+          # -- haut niveau
+          def lire_recette(self, url: str) -> dict:
+              recette = analyser_recette(self._page(url), url)
+              if recette is None:
+                  raise MarmitonErreur("aucune recette trouvee a cette adresse")
+              return recette
+
+          def rechercher(self, texte: str = "", limite: int = 10, **filtres) -> list[dict]:
+              """Une seule page de resultats (une douzaine de recettes au plus), lues une par une."""
+              limite = max(1, min(int(limite), 30))
+              url = self.base + "/recettes/recherche.aspx?" + urllib.parse.urlencode(construire_requete(texte, **filtres))
+              adresses = liens_recettes(self._page(url), self.base)
+              resultats: list[dict] = []
+              for adresse in adresses:
+                  if len(resultats) >= limite:
+                      break
+                  try:
+                      resultats.append(self.lire_recette(adresse))
+                  except MarmitonBloque:
+                      raise
+                  except MarmitonErreur:
+                      continue                                       # publicite ou page sans recette : on passe
+              return resultats
+
+
+      # ---------------------------------------------------------------- étape du workflow
+      import pathlib, secrets, shutil, webbrowser
+
+      def sortie(titre, note):
+          print("FLOWPORTAL_RESULT=" + json.dumps({"title": titre, "rows": [], "note": note}, ensure_ascii=False))
+
+      texte = pathlib.Path("output/{{run_id}}/recherche.txt").read_text(encoding="utf-8").strip()
+      if len(texte) < 2 or len(texte) > 200:
+          sortie("Saisie incomplète", "Indiquez un plat, un ingrédient (2 à 200 caractères) ou l'adresse d'une recette Marmiton.")
+          raise SystemExit(0)
+
+      client = Client()
+      try:
+          if texte.lower().startswith("http"):
+              recettes = [client.lire_recette(texte)]
+          else:
+              recettes = client.rechercher(texte, limite=5)
+      except MarmitonBloque as erreur:
+          sortie("Marmiton refuse la lecture", str(erreur) + ". Le site peut bloquer les requêtes automatiques venant de ce serveur : rien n'est forcé.")
+          raise SystemExit(0)
+      except MarmitonErreur as erreur:
+          sortie("Lecture impossible", str(erreur))
+          raise SystemExit(0)
+      if not recettes:
+          sortie("Aucune recette trouvée", "Marmiton n'a rien renvoyé pour « " + texte[:60] + " » (ou la forme de ses pages a changé).")
+          raise SystemExit(0)
+
+      charge = {"recettes": recettes, "requete": texte}
+      texte_json = json.dumps(charge, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+      modele = pathlib.Path("output/{{run_id}}/modele.html").read_text(encoding="utf-8")
+      page = "output/{{run_id}}/recette.html"
+      pathlib.Path(page).write_text(modele.replace("__DONNEES__", texte_json), encoding="utf-8")
+
+      base = (os.environ.get("FLOWPORTAL_PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+      if base.startswith("https://"):
+          page_id = secrets.token_urlsafe(16)
+          dossier = pathlib.Path("tmp/public/pages")
+          dossier.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(page, dossier / (page_id + ".html"))
+          print("FLOWPORTAL_OPEN=" + base + "/api/public/page/" + page_id)
+      else:
+          print("FLOWPORTAL_OPEN=" + page)
+          if not webbrowser.open_new_tab(pathlib.Path(page).resolve().as_uri()):
+              print("Recette : " + page)
+      print(str(len(recettes)) + " recette(s) : " + ", ".join(r["nom"] for r in recettes)[:200])
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Fiche ouverte pour : {{recherche.output}}"

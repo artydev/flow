@@ -1,0 +1,168 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Télécommande Freebox Player"
+category: Outils du quotidien
+description: >-
+  Télécommande virtuelle du Freebox Player (Révolution, mini 4K exclue, Pop, Delta…) : marche/arrêt, chiffres, flèches et
+  OK, volume, chaînes, lecture, enregistrement, touches de couleur, appui long. Deux saisies : l'adresse du Player
+  (IP ou hd1.freebox.fr) et le « code télécommande réseau » affiché dans ses réglages (Système, Informations Freebox
+  Player et Server, Player, Télécommande). La page envoie les touches du navigateur au Player par l'API HTTP de
+  télécommande, sur le réseau de la maison : l'appareil qui l'affiche doit être sur le même réseau que la Freebox,
+  et FlowPortal doit tourner chez vous (ou sur un serveur de la maison en http). Via un serveur distant (VPS) ou une
+  page https, le navigateur bloque l'envoi. Le code est écrit dans le fichier de la page : ne la partagez pas. Aucune
+  clé, aucun agent, rien n'est envoyé ailleurs que vers le Player.
+
+steps:
+
+  - id: hote
+    type: user_input
+    description: "Adresse du Player"
+    prompt: "Adresse du Freebox Player (IP du Player, ex : 192.168.1.25, ou hd1.freebox.fr)"
+    default: "hd1.freebox.fr"
+    required: true
+    save_as: output/{{run_id}}/hote.txt
+
+  - id: code
+    type: user_input
+    description: "Code télécommande"
+    prompt: "Code télécommande réseau du Player (Réglages, Système, Informations Freebox Player et Server, Player)"
+    required: true
+    save_as: output/{{run_id}}/code.txt
+
+  - id: modele
+    type: file_write
+    description: "Écriture de la télécommande"
+    path: output/{{run_id}}/modele.html
+    content: |
+      <!DOCTYPE html>
+      <html lang="fr">
+      <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Télécommande Freebox Player</title>
+      <style>
+        :root { color-scheme: dark; --bg:#14161a; --corps:#1f2329; --touche:#2d333b; --touche-h:#3a424c; --texte:#eef1f4; --doux:#a7b0bb; --bord:#46505c; --rouge:#d93a3a; --vert:#2f9e57; --bleu:#3b7bd9; --jaune:#d9b13a; --focus:#8ab4ff; }
+        * { box-sizing:border-box; }
+        body { margin:0; background:var(--bg); color:var(--texte); font:1rem/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; padding:16px 12px 32px; -webkit-tap-highlight-color:transparent; }
+        main { max-width:22rem; margin:0 auto; }
+        h1 { font-size:1.25rem; margin:0 0 4px; text-align:center; }
+        #cible { margin:0 0 10px; text-align:center; color:var(--doux); font-size:.9rem; }
+        #etat { min-height:2.6em; margin:0 0 10px; text-align:center; font-weight:600; }
+        #etat.ko { color:#ff9b92; }
+        .corps { background:var(--corps); border:1px solid var(--bord); border-radius:28px; padding:16px; display:grid; gap:12px; }
+        .ligne { display:grid; gap:8px; }
+        .c3 { grid-template-columns:repeat(3,1fr); } .c4 { grid-template-columns:repeat(4,1fr); } .c5 { grid-template-columns:repeat(5,1fr); }
+        button { font:inherit; font-weight:700; color:var(--texte); background:var(--touche); border:1px solid var(--bord); border-radius:14px; min-height:3rem; padding:6px 4px; cursor:pointer; touch-action:manipulation; }
+        button:hover { background:var(--touche-h); } button:active { transform:scale(.96); }
+        .power { background:var(--rouge); border-color:var(--rouge); color:#fff; }
+        .p { font-size:.85rem; }
+        .rouge { background:var(--rouge); border-color:var(--rouge); } .vert { background:var(--vert); border-color:var(--vert); } .bleu { background:var(--bleu); border-color:var(--bleu); } .jaune { background:var(--jaune); border-color:var(--jaune); color:#1b1500; }
+        .croix { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; max-width:15rem; margin:0 auto; width:100%; }
+        .croix button { min-height:3.6rem; font-size:1.3rem; } .croix .ok { border-radius:50%; background:var(--bleu); border-color:var(--bleu); }
+        .duo { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+        .groupe { background:var(--touche); border:1px solid var(--bord); border-radius:14px; padding:6px; display:grid; gap:4px; text-align:center; }
+        .groupe span { color:var(--doux); font-size:.8rem; } .groupe button { min-height:2.8rem; }
+        label.long { display:flex; gap:8px; align-items:center; justify-content:center; color:var(--doux); font-size:.9rem; }
+        label.long input { width:1.2rem; height:1.2rem; }
+        .note { color:var(--doux); font-size:.82rem; margin:14px 4px 0; }
+        :focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+      </style>
+      </head>
+      <body>
+      <main>
+        <h1>Télécommande Freebox Player</h1>
+        <p id="cible"></p>
+        <p id="etat" role="status">Prête. Touchez une touche pour l'envoyer.</p>
+        <div class="corps" id="corps">
+          <div class="ligne c3"><button data-k="power" class="power" aria-label="Marche / arrêt">⏻</button><button data-k="tv">TV</button><button data-k="list">Liste</button></div>
+          <div class="ligne c3">
+            <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+            <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+            <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+            <button data-k="back" class="p">Retour</button><button data-k="0">0</button><button data-k="info" class="p">Info</button>
+          </div>
+          <div class="croix">
+            <span></span><button data-k="up" aria-label="Haut">▲</button><span></span>
+            <button data-k="left" aria-label="Gauche">◀</button><button data-k="ok" class="ok">OK</button><button data-k="right" aria-label="Droite">▶</button>
+            <span></span><button data-k="down" aria-label="Bas">▼</button><span></span>
+          </div>
+          <div class="duo">
+            <div class="groupe"><span>Volume</span><button data-k="vol_inc" aria-label="Volume plus">+</button><button data-k="vol_dec" aria-label="Volume moins">−</button></div>
+            <div class="groupe"><span>Chaîne</span><button data-k="prgm_inc" aria-label="Chaîne suivante">+</button><button data-k="prgm_dec" aria-label="Chaîne précédente">−</button></div>
+          </div>
+          <div class="ligne c4"><button data-k="mute" class="p">Muet</button><button data-k="home" class="p">Free</button><button data-k="epg" class="p">Guide</button><button data-k="media" class="p">Média</button></div>
+          <div class="ligne c5"><button data-k="rec" aria-label="Enregistrer">●</button><button data-k="bwd" aria-label="Retour rapide">⏪</button><button data-k="play" aria-label="Lecture / pause">⏯</button><button data-k="fwd" aria-label="Avance rapide">⏩</button><button data-k="next" aria-label="Suivant">⏭</button></div>
+          <div class="ligne c4"><button data-k="red" class="rouge" aria-label="Rouge"></button><button data-k="green" class="vert" aria-label="Vert"></button><button data-k="blue" class="bleu" aria-label="Bleu"></button><button data-k="yellow" class="jaune" aria-label="Jaune"></button></div>
+          <label class="long"><input type="checkbox" id="long"> Appui long</label>
+        </div>
+        <p class="note">La télécommande envoie les touches directement du navigateur au Freebox Player, sur le réseau de la maison : l'appareil qui l'affiche doit être sur le même réseau. « Envoyée » veut dire que le Player est joignable ; la page ne peut pas vérifier que la touche a été prise en compte. Le clavier fonctionne aussi : flèches, Entrée, Retour arrière, chiffres, + et −.</p>
+      </main>
+      <script id="donnees" type="application/json">__DONNEES__</script>
+      <script>
+      (function () {
+        "use strict";
+        var D = JSON.parse(document.getElementById("donnees").textContent);
+        var etat = document.getElementById("etat"), tempo = null;
+        document.getElementById("cible").textContent = "Player : " + D.hote;
+        function dire(t, ko) { etat.textContent = t; etat.className = ko ? "ko" : ""; }
+        function url(k, long) {
+          return "http://" + D.hote + "/pub/remote_control?code=" + encodeURIComponent(D.code) + "&key=" + encodeURIComponent(k) + (long ? "&long=true" : "");
+        }
+        function envoyer(k, nom) {
+          var long = document.getElementById("long").checked;
+          if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) { /* rien */ } }
+          var ctl = typeof AbortController === "function" ? new AbortController() : null;
+          var delai = setTimeout(function () { if (ctl) ctl.abort(); }, 4000);
+          fetch(url(k, long), { mode: "no-cors", cache: "no-store", signal: ctl ? ctl.signal : undefined }).then(function () {
+            clearTimeout(delai); dire("Touche « " + nom + " » envoyée" + (long ? " (appui long)" : "") + ".", false);
+          }, function () {
+            clearTimeout(delai); dire("Le Freebox Player ne répond pas (" + D.hote + "). Vérifiez l'adresse, que le Player est allumé et que cet appareil est sur le même réseau.", true);
+          });
+          clearTimeout(tempo); tempo = setTimeout(function () { if (!etat.className) dire("Prête.", false); }, 4000);
+        }
+        var boutons = document.querySelectorAll("button[data-k]");
+        Array.prototype.forEach.call(boutons, function (b) {
+          b.addEventListener("click", function () { envoyer(b.getAttribute("data-k"), b.getAttribute("aria-label") || b.textContent.trim()); });
+        });
+        var CLAVIER = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "ok", Backspace: "back", "+": "vol_inc", "-": "vol_dec", m: "mute" };
+        document.addEventListener("keydown", function (e) {
+          if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== "checkbox") return;
+          if (e.target && e.target.tagName === "BUTTON" && (e.key === "Enter")) return;
+          var k = CLAVIER[e.key] || (/^[0-9]$/.test(e.key) ? e.key : null);
+          if (k) { e.preventDefault(); envoyer(k, k); }
+        });
+      })();
+      </script>
+      </body>
+      </html>
+
+  - id: page
+    type: python
+    description: "Ouverture de la télécommande"
+    code: |
+      import json, os, pathlib, re, webbrowser
+
+      def sortie(titre, lignes, note=""):
+          print("FLOWPORTAL_RESULT=" + json.dumps({"title": titre, "rows": lignes, "note": note}, ensure_ascii=False))
+
+      def lire(nom):
+          return pathlib.Path("output/{{run_id}}/" + nom).read_text(encoding="utf-8").strip()
+
+      code = re.sub(r"\s", "", lire("code.txt"))
+      hote = re.sub(r"^https?://", "", lire("hote.txt"), flags=re.I).strip().strip("/")
+      if not re.fullmatch(r"\d{6,10}", code):
+          sortie("Code télécommande invalide", [], "Saisissez le code à 6 à 10 chiffres affiché sur le Player : Réglages, Système, Informations Freebox Player et Server, onglet Player, Télécommande, Code télécommande réseau.")
+      elif not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*(:\d{1,5})?", hote):
+          sortie("Adresse du Player invalide", [], "Saisissez l'adresse IP du Player (ex : 192.168.1.25) ou son nom (ex : hd1.freebox.fr), sans http://.")
+      else:
+          texte_json = json.dumps({"hote": hote, "code": code}).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+          modele = pathlib.Path("output/{{run_id}}/modele.html").read_text(encoding="utf-8")
+          page = "output/{{run_id}}/telecommande.html"
+          pathlib.Path(page).write_text(modele.replace("__DONNEES__", texte_json), encoding="utf-8")
+          print("FLOWPORTAL_OPEN=" + page)
+          if not webbrowser.open_new_tab(pathlib.Path(page).resolve().as_uri()):
+              print("Télécommande : " + page)
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Télécommande ouverte"

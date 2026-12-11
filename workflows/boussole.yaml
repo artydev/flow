@@ -1,0 +1,553 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Boussole"
+category: Transports
+description: >-
+  Une boussole fonctionnelle : le cadran (graduation au degré, rose des vents à 16 directions) tourne selon le capteur
+  d'orientation de votre téléphone ou tablette et affiche le cap en degrés avec son nom (nord-est, sud-sud-ouest…). Un détecteur d'inclinaison (niveau à bulle) donne l'angle d'inclinaison de l'appareil, avant-arrière et gauche-droite, avec une remise à zéro.
+  Sur iPhone, un bouton demande l'autorisation d'accès au capteur ; sur un ordinateur sans capteur, un curseur permet
+  de simuler un cap et une inclinaison. Les mesures restent sur l'appareil. Une saisie facultative : une destination (ville ou lieu, trouvé par la Géoplateforme de l'IGN) ; un repère bleu sur le cadran, la distance à vol d'oiseau et le côté où tourner s'affichent d'après votre position, qui reste sur l'appareil. Un bloc « Ma position » affiche les coordonnées (copiables, avec une phrase à dire aux secours) et mémorise un point à retrouver (repère violet sur le cadran). Un bouton verrouille le cap courant (repère orange, écart en degrés), avec une vibration facultative sur Android quand le cap dérive. Un outil de mesure de hauteur (distance + angles de visée) complète la page. Avec
+  FLOWPORTAL_PUBLIC_BASE_URL (https) la page est servie à une adresse aléatoire (/api/public/page/<id>, expire après
+  15 minutes) : utilisable sur la page publique.
+
+steps:
+
+  - id: arrivee
+    type: user_input
+    description: "Destination (facultative)"
+    prompt: "Destination à rejoindre ? (ville ou lieu ; laissez le tiret pour la boussole seule)"
+    default: "-"
+    required: true
+    save_as: output/{{run_id}}/arrivee.txt
+
+  - id: modele
+    type: file_write
+    description: "Écriture de la page"
+    path: 'output/{{run_id}}/modele.html'
+    content: |
+      <!DOCTYPE html>
+      <html lang="fr">
+      <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Boussole</title>
+      <style>
+        :root { color-scheme: light dark; --bg:#eef3ee; --carte:#fff; --texte:#14301f; --doux:#46594d; --bord:#b7c8bc; --accent:#1f6b3a; --accent-texte:#fff; --danger:#b3261e; --focus:#0b57d0; }
+        @media (prefers-color-scheme: dark) { :root { --bg:#111a14; --carte:#18241c; --texte:#eaf3ec; --doux:#b3c4b8; --bord:#43594a; --accent:#6fd596; --accent-texte:#0b1f12; --danger:#ffb4ab; --focus:#8ab4ff; } }
+        * { box-sizing:border-box; }
+        [hidden] { display:none !important; }
+        body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px 16px; background:var(--bg); color:var(--texte); font:1.0625rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+        main { width:100%; max-width:34rem; background:var(--carte); border:1px solid var(--bord); border-radius:16px; padding:24px; box-shadow:0 2px 12px rgba(0,0,0,.08); }
+        h1 { margin:0 0 12px; font-size:1.5rem; line-height:1.25; }
+        #cadran { display:block; width:100%; max-width:22rem; height:auto; margin:0 auto; }
+        .lecture { text-align:center; margin:8px 0 4px; }
+        .chiffre { font-size:2.4rem; font-weight:800; line-height:1.1; font-variant-numeric:tabular-nums; }
+        .direction { margin:2px 0 0; color:var(--doux); }
+        #etat { margin:12px 0 0; color:var(--doux); font-size:.95rem; min-height:1.5em; text-align:center; }
+        #etat.erreur { color:var(--danger); font-weight:600; }
+        .actions { display:flex; justify-content:center; margin:12px 0 0; }
+        .btn { font:inherit; font-weight:700; color:var(--accent-texte); background:var(--accent); border:2px solid var(--accent); border-radius:10px; padding:11px 22px; cursor:pointer; }
+        .btn:hover { filter:brightness(1.08); }
+        #manuel { margin:14px 0 0; }
+        #manuel label { display:block; color:var(--doux); font-size:.95rem; margin:0 0 6px; }
+        #manuel input { width:100%; accent-color:var(--accent); }
+        .note { margin:16px 0 0; padding-top:12px; border-top:1px solid var(--bord); color:var(--doux); font-size:.9rem; }
+        #niveau-bloc { margin:20px 0 0; padding-top:16px; border-top:1px solid var(--bord); text-align:center; }
+        h2 { margin:0 0 8px; font-size:1.2rem; line-height:1.3; }
+        #niveau { display:block; width:100%; max-width:15rem; height:auto; margin:0 auto; }
+        .nv-fond { fill:var(--bg); stroke:var(--bord); stroke-width:2; }
+        .nv-anneau { fill:none; stroke:var(--bord); stroke-width:1; }
+        .nv-axe { stroke:var(--bord); stroke-width:1; }
+        .nv-echelle { fill:var(--doux); font:9px system-ui,sans-serif; }
+        .nv-cible { fill:none; stroke:var(--doux); stroke-width:1.5; }
+        .nv-bulle { fill:var(--accent); fill-opacity:.55; stroke:var(--accent); stroke-width:2; }
+        .nv-bulle.plat { fill-opacity:.85; stroke:var(--texte); stroke-width:3; }
+        .nv-bulle.bord { stroke-dasharray:4 3; }
+        .inclin { font-size:2rem; font-weight:800; line-height:1.15; margin-top:6px; font-variant-numeric:tabular-nums; }
+        #detail { min-height:3em; }
+        .actions2 { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin:10px 0 0; }
+        .btn2 { font:inherit; font-weight:600; color:var(--texte); background:transparent; border:2px solid var(--accent); border-radius:10px; padding:8px 16px; cursor:pointer; }
+        .btn2:hover:not(:disabled) { background:var(--bg); }
+        .btn2:disabled { opacity:.55; cursor:default; border-color:var(--bord); }
+        #manuel label { margin-top:8px; }
+        #lock-info { margin:8px 0 0; text-align:center; font-weight:600; padding:8px 12px; border:2px solid #b45309; border-radius:12px; }
+        #vib-lab { display:block; margin:6px 0 0; text-align:center; color:var(--doux); font-size:.95rem; }
+        #vib-lab input { width:1.1rem; height:1.1rem; margin-right:6px; vertical-align:-3px; accent-color:var(--accent); }
+        #pos-bloc { margin:20px 0 0; padding-top:16px; border-top:1px solid var(--bord); text-align:center; }
+        #pos-detail .champs input { text-align:center; font-weight:700; font-size:1.15rem; font-variant-numeric:tabular-nums; }
+        #pos-secours { text-align:center; margin:8px 0 0; }
+        #pt-bloc { margin:12px 0 0; padding:10px 14px; border:2px solid #7b1fa2; border-radius:12px; }
+        #pt-bloc p { margin:2px 0; }
+        #dest-bloc { margin:12px 0 0; padding:12px 14px; border:2px solid var(--focus); border-radius:12px; text-align:center; }
+        #dest-bloc h2 { font-size:1.05rem; margin:0 0 4px; }
+        #dest-bloc p { margin:2px 0; }
+        .dest-ligne { font-weight:600; }
+        #haut-bloc { margin:20px 0 0; padding-top:16px; border-top:1px solid var(--bord); text-align:center; }
+        .aide { margin:0 0 8px; color:var(--doux); font-size:.95rem; text-align:left; }
+        .champs { text-align:left; }
+        .champs label { display:block; color:var(--doux); font-size:.95rem; margin:10px 0 4px; }
+        .champs input { width:100%; font:inherit; color:var(--texte); background:var(--bg); border:2px solid var(--bord); border-radius:10px; padding:9px 12px; }
+        #haut-val { font-size:2rem; font-weight:800; line-height:1.15; margin-top:12px; font-variant-numeric:tabular-nums; }
+        #haut-txt { min-height:3em; }
+        :focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+        @media (forced-colors: active) { .btn, .btn2 { border-color:ButtonText; } .nv-bulle { fill:Highlight; stroke:ButtonText; } .nv-fond, .nv-anneau, .nv-axe, .nv-cible { stroke:CanvasText; } }
+      </style>
+      </head>
+      <body>
+      <main>
+        <h1>Boussole</h1>
+        <svg id="cadran" viewBox="56 4 568 580" role="img" aria-label="Cadran de boussole. Le cap lu est donné sous le cadran." focusable="false"></svg>
+        <div class="lecture" aria-live="off">
+          <div class="chiffre" id="deg">—</div>
+          <p class="direction" id="dir"></p>
+        </div>
+        <div class="actions2"><button class="btn2" id="lock" type="button" disabled>Verrouiller le cap</button></div>
+        <p id="lock-info" hidden></p>
+        <label id="vib-lab" hidden><input type="checkbox" id="vib" checked>Vibrer quand je dérive (1 impulsion : tournez à gauche, 2 : à droite)</label>
+        <section id="dest-bloc" aria-labelledby="t-dest" hidden>
+          <h2 id="t-dest">Destination</h2>
+          <p id="dest-msg" role="status"></p>
+          <p class="dest-ligne" id="dest-info"></p>
+          <p class="dest-ligne" id="dest-ecart"></p>
+        </section>
+        <p id="etat" role="status"></p>
+        <div class="actions"><button class="btn" id="go" type="button" hidden>Activer la boussole</button></div>
+        <div id="manuel" hidden>
+          <label for="sim">Aucun capteur détecté : simulez un cap</label>
+          <input type="range" id="sim" min="0" max="359" step="1" value="0">
+          <label for="simp">Simuler l'inclinaison avant-arrière</label>
+          <input type="range" id="simp" min="-45" max="45" step="1" value="0">
+          <label for="simr">Simuler l'inclinaison gauche-droite</label>
+          <input type="range" id="simr" min="-45" max="45" step="1" value="0">
+          <label for="simh">Simuler l'angle du bord supérieur (pour la hauteur)</label>
+          <input type="range" id="simh" min="-60" max="85" step="1" value="0">
+        </div>
+        <section id="pos-bloc" aria-labelledby="t-pos">
+          <h2 id="t-pos">Ma position</h2>
+          <p class="direction" id="pos-msg" role="status">Touchez le bouton pour afficher vos coordonnées. Elles restent sur votre appareil.</p>
+          <div class="actions2"><button class="btn2" id="pos-go" type="button">Afficher ma position</button></div>
+          <div id="pos-detail" hidden>
+            <div class="champs">
+              <label for="coord-champ">Coordonnées en degrés décimaux (latitude, longitude)</label>
+              <input id="coord-champ" readonly>
+            </div>
+            <p class="direction" id="pos-dms"></p>
+            <p class="direction" id="pos-alt"></p>
+            <p class="aide" id="pos-secours"></p>
+            <div class="actions2">
+              <button class="btn2" id="copie" type="button">Copier les coordonnées</button>
+              <button class="btn2" id="pt-sauve" type="button">Mémoriser ce point</button>
+            </div>
+          </div>
+          <div id="pt-bloc" hidden>
+            <p class="dest-ligne" id="pt-info"></p>
+            <p class="dest-ligne" id="pt-ecart"></p>
+            <div class="actions2"><button class="btn2" id="pt-efface" type="button">Effacer le point mémorisé</button></div>
+          </div>
+        </section>
+        <section id="niveau-bloc" aria-labelledby="t-niveau">
+          <h2 id="t-niveau">Inclinaison</h2>
+          <svg id="niveau" viewBox="0 0 200 200" role="img" aria-label="Niveau à bulle. En attente du capteur." focusable="false"></svg>
+          <div class="inclin" id="inc">—</div>
+          <p class="direction" id="detail">En attente du capteur d'inclinaison.</p>
+          <div class="actions2">
+            <button class="btn2" id="zero" type="button" disabled>Mettre à zéro</button>
+            <button class="btn2" id="raz" type="button" hidden>Retrouver le zéro d'origine</button>
+          </div>
+        </section>
+        <section id="haut-bloc" aria-labelledby="t-haut">
+          <h2 id="t-haut">Mesurer une hauteur</h2>
+          <p class="aide">Placez-vous face à un arbre ou un bâtiment et mesurez la distance qui vous en sépare. Visez ensuite le long du bord supérieur de l'appareil, comme avec une règle, et enregistrez l'angle au sommet. Facultatif : visez aussi le pied pour une mesure plus juste.</p>
+          <div class="champs">
+            <label for="dist">Distance jusqu'à l'objet, en mètres</label>
+            <input type="number" id="dist" inputmode="decimal" min="1" max="2000" step="0.1">
+            <label for="oeil">Hauteur de vos yeux, en mètres (utilisée si le pied n'est pas visé)</label>
+            <input type="number" id="oeil" inputmode="decimal" min="0.5" max="2.5" step="0.05" value="1.6">
+          </div>
+          <div class="inclin" id="ang">—</div>
+          <p class="direction">Angle du bord supérieur de l'appareil (positif vers le haut)</p>
+          <div class="actions2">
+            <button class="btn2" id="top" type="button" disabled>Enregistrer le sommet</button>
+            <button class="btn2" id="pied" type="button" disabled>Enregistrer le pied</button>
+            <button class="btn2" id="efface" type="button">Effacer les angles</button>
+          </div>
+          <div id="haut-val">—</div>
+          <p class="direction" id="haut-txt" role="status">Visez le sommet, puis touchez « Enregistrer le sommet ».</p>
+        </section>
+        <p class="note">Le cap affiché est celui vers lequel pointe le haut de votre appareil, par rapport au nord magnétique (quelques degrés d'écart avec le nord géographique). Éloignez-vous des objets métalliques et des aimants. Si le cap dérive, dessinez un 8 avec l'appareil pour recalibrer. Position : en cas d'urgence, appelez le 112 et donnez les coordonnées affichées ; elles ne valent que si la précision est bonne. Le point mémorisé disparaît à la fermeture de la page. Verrouiller le cap garde le cap actuel en repère orange et indique de combien vous vous en écartez, pour marcher droit. Destination : la distance est à vol d'oiseau, le cap est celui de la ligne droite. La bulle du niveau se déplace vers le côté le plus haut, comme sur un niveau classique ; « Mettre à zéro » compense une coque ou un support légèrement penché. Pour la hauteur, un appui stable (mur, branche) réduit l'erreur de visée. Votre position et vos mesures restent sur votre appareil.</p>
+      </main>
+      <script>
+      (function () {
+        "use strict";
+        var NS = "http://www.w3.org/2000/svg", cx = 340, cy = 300, svg = document.getElementById("cadran");
+        function P(a, r) { var t = a * Math.PI / 180; return [cx + r * Math.sin(t), cy - r * Math.cos(t)]; }
+        function noeud(parent, nom, at, tx) { var e = document.createElementNS(NS, nom); for (var k in at) e.setAttribute(k, at[k]); if (tx !== undefined) e.textContent = tx; parent.appendChild(e); return e; }
+        noeud(svg, "circle", { cx: cx, cy: cy, r: 272, fill: "#2e3338" });
+        noeud(svg, "circle", { cx: cx, cy: cy, r: 266, fill: "none", stroke: "#8a9199", "stroke-width": 2 });
+        var d = noeud(svg, "g", { id: "disque" });
+        noeud(d, "circle", { cx: cx, cy: cy, r: 256, fill: "#f3efe4", stroke: "#1d2a22", "stroke-width": 1 });
+        for (var a = 0; a < 360; a++) {
+          var l = a % 10 === 0 ? 24 : (a % 5 === 0 ? 17 : 9), w = a % 10 === 0 ? 2 : (a % 5 === 0 ? 1.4 : 0.8), p = P(a, 254), q = P(a, 254 - l);
+          noeud(d, "line", { x1: p[0], y1: p[1], x2: q[0], y2: q[1], stroke: a === 0 ? "#b3261e" : "#1d2a22", "stroke-width": w });
+        }
+        for (a = 0; a < 360; a += 30) { if (a % 90 === 0) continue; p = P(a, 212); noeud(d, "text", { x: p[0], y: p[1] + 4, "text-anchor": "middle", "font-size": 12, "font-family": "system-ui,sans-serif", fill: "#1d2a22" }, a); }
+        noeud(d, "circle", { cx: cx, cy: cy, r: 196, fill: "none", stroke: "#1d2a22", "stroke-width": 1 });
+        noeud(d, "circle", { cx: cx, cy: cy, r: 104, fill: "none", stroke: "#9aa39a", "stroke-width": 1 });
+        function cerf(a, len, w, c1, c2) {
+          var t = P(a, len), l = P(a - 90, w), r = P(a + 90, w), o = cx + "," + cy;
+          noeud(d, "polygon", { points: t + " " + o + " " + l, fill: c1, stroke: "#1d2a22", "stroke-width": 0.6 });
+          noeud(d, "polygon", { points: t + " " + o + " " + r, fill: c2, stroke: "#1d2a22", "stroke-width": 0.6 });
+        }
+        for (a = 22.5; a < 360; a += 45) cerf(a, 92, 9, "#d9d3c0", "#aaa38f");
+        for (a = 45; a < 360; a += 90) cerf(a, 134, 15, "#e7e1cf", "#8d8672");
+        for (a = 0; a < 360; a += 90) cerf(a, 176, 19, a === 0 ? "#e5b6b1" : "#e7e1cf", a === 0 ? "#b3261e" : "#5b564a");
+        var CARD = { 0: "N", 90: "E", 180: "S", 270: "O" };
+        [0, 90, 180, 270].forEach(function (b) { var q = P(b, 222); noeud(d, "text", { x: q[0], y: q[1] + 9, "text-anchor": "middle", "font-size": 24, "font-weight": 600, "font-family": "system-ui,sans-serif", fill: b === 0 ? "#b3261e" : "#1d2a22" }, CARD[b]); });
+        var INTER = { 45: "NE", 135: "SE", 225: "SO", 315: "NO" };
+        [45, 135, 225, 315].forEach(function (b) { var r = P(b, 178); noeud(d, "text", { x: r[0], y: r[1] + 4, "text-anchor": "middle", "font-size": 13, "font-weight": 600, "font-family": "system-ui,sans-serif", fill: "#1d2a22" }, INTER[b]); });
+        noeud(svg, "polygon", { points: cx + "," + 28 + " " + (cx - 10) + "," + 8 + " " + (cx + 10) + "," + 8, fill: "#b3261e" });
+        noeud(svg, "circle", { cx: cx, cy: cy, r: 11, fill: "#c9ccd0", stroke: "#2e3338", "stroke-width": 2 });
+        noeud(svg, "circle", { cx: cx, cy: cy, r: 3.5, fill: "#2e3338" });
+
+
+        function el(i) { return document.getElementById(i); }
+        var nv = document.getElementById("niveau"), PIC = Math.PI / 180;
+        noeud(nv, "circle", { cx: 100, cy: 100, r: 92, "class": "nv-fond" });
+        [28, 56, 84].forEach(function (r, i) { noeud(nv, "circle", { cx: 100, cy: 100, r: r, "class": "nv-anneau" }); noeud(nv, "text", { x: 100 + r - 3, y: 97, "text-anchor": "end", "class": "nv-echelle" }, (i + 1) * 10 + "°"); });
+        noeud(nv, "line", { x1: 8, y1: 100, x2: 192, y2: 100, "class": "nv-axe" });
+        noeud(nv, "line", { x1: 100, y1: 8, x2: 100, y2: 192, "class": "nv-axe" });
+        noeud(nv, "circle", { cx: 100, cy: 100, r: 14, "class": "nv-cible" });
+        var bulle = noeud(nv, "circle", { cx: 100, cy: 100, r: 12, "class": "nv-bulle" });
+        var sx = 0, sy = 0, sz = 1, zx = 0, zy = 0, zAng = 0, recu = false, derInc = "";
+        function ang() { return ((Math.round(ecran()) % 360) + 360) % 360; }
+        function lisser(nx, ny, nz, direct) {
+          if (!recu || direct) { sx = nx; sy = ny; } else { sx += (nx - sx) * 0.4; sy += (ny - sy) * 0.4; }
+          sz = nz;
+          if (!recu) { recu = true; el("zero").disabled = false; }
+          if ((zx || zy) && zAng !== ang()) { zx = 0; zy = 0; el("raz").hidden = true; }
+          dessinerNiveau();
+        }
+        function mesurer(beta, gamma) {
+          var b = beta * PIC, g = gamma * PIC;
+          var ux = -Math.sin(g) * Math.cos(b), uy = Math.sin(b), uz = Math.cos(g) * Math.cos(b), a = ang();
+          var droite = a === 90 ? [0, -1] : a === 180 ? [-1, 0] : a === 270 ? [0, 1] : [1, 0];
+          var haut = a === 90 ? [1, 0] : a === 180 ? [0, -1] : a === 270 ? [-1, 0] : [0, 1];
+          lisser(ux * droite[0] + uy * droite[1], ux * haut[0] + uy * haut[1], uz, false);
+        }
+        function dessinerNiveau() {
+          var ex = sx - zx, ey = sy - zy, m = Math.sqrt(ex * ex + ey * ey);
+          if (m > 1) { ex /= m; ey /= m; m = 1; }
+          var tot = Math.asin(m) / PIC; if (sz < 0) tot = 180 - tot;
+          var roulis = Math.asin(ex) / PIC, tangage = Math.asin(ey) / PIC, mag = Math.sqrt(roulis * roulis + tangage * tangage);
+          var k = mag > 0 ? Math.min(mag, 30) / 30 * 84 / mag : 0;
+          bulle.setAttribute("cx", (100 + roulis * k).toFixed(1));
+          bulle.setAttribute("cy", (100 - tangage * k).toFixed(1));
+          var plat = sz >= 0 && tot < 1.5, bord = mag > 30;
+          bulle.setAttribute("class", "nv-bulle" + (plat ? " plat" : "") + (bord ? " bord" : ""));
+          var parties = [];
+          if (Math.round(Math.abs(tangage)) >= 1) parties.push((tangage > 0 ? "bord supérieur" : "bord inférieur") + " relevé de " + Math.round(Math.abs(tangage)) + "°");
+          if (Math.round(Math.abs(roulis)) >= 1) parties.push((roulis > 0 ? "côté droit" : "côté gauche") + " relevé de " + Math.round(Math.abs(roulis)) + "°");
+          var detail = sz < 0 ? "Écran tourné vers le bas." : (plat ? "À plat." : (parties.length ? parties.join(", ") + "." : "Quasi à plat.") + (bord ? " Au-delà de 30° la bulle reste au bord." : ""));
+          var inc = Math.round(tot) + "°";
+          if (inc + detail !== derInc) {
+            derInc = inc + detail; el("inc").textContent = inc; el("detail").textContent = detail;
+            nv.setAttribute("aria-label", "Niveau à bulle : inclinaison " + Math.round(tot) + " degrés. " + detail);
+          }
+        }
+        el("zero").addEventListener("click", function () { zx = sx; zy = sy; zAng = ang(); el("raz").hidden = false; dessinerNiveau(); });
+        el("raz").addEventListener("click", function () { zx = 0; zy = 0; el("raz").hidden = true; dessinerNiveau(); });
+        function simuler() {
+          var p = Math.sin(+el("simp").value * PIC), r = Math.sin(+el("simr").value * PIC);
+          lisser(r, p, Math.sqrt(Math.max(0, 1 - p * p - r * r)), true);
+        }
+        el("simp").addEventListener("input", simuler);
+        el("simr").addEventListener("input", simuler);
+
+        var repere = noeud(d, "g", { id: "repere", visibility: "hidden" });
+        noeud(repere, "circle", { cx: cx, cy: cy - 245, r: 10, fill: "#0b57d0", stroke: "#fff", "stroke-width": 2 });
+        noeud(repere, "polygon", { points: cx + "," + (cy - 252) + " " + (cx - 5) + "," + (cy - 241) + " " + (cx + 5) + "," + (cy - 241), fill: "#fff" });
+        var repP = noeud(d, "g", { id: "repere-pt", visibility: "hidden" });
+        noeud(repP, "polygon", { points: cx + "," + (cy - 256) + " " + (cx + 10) + "," + (cy - 244) + " " + cx + "," + (cy - 232) + " " + (cx - 10) + "," + (cy - 244), fill: "#7b1fa2", stroke: "#fff", "stroke-width": 2 });
+        var marque = noeud(d, "g", { id: "marque-cap", visibility: "hidden" });
+        noeud(marque, "polygon", { points: cx + "," + (cy - 255) + " " + (cx - 9) + "," + (cy - 239) + " " + cx + "," + (cy - 232) + " " + (cx + 9) + "," + (cy - 239), fill: "#b45309", stroke: "#fff", "stroke-width": 2 });
+        var verrou = null, derVerrou = "";
+        var DONNEES = __DONNEES__, dest = DONNEES && DONNEES.arrivee ? DONNEES.arrivee : null, pos = null, rel = null, capConnu = false, derEcart = "", derInfo = "", sauve = null, relP = null, derEcartP = "";
+        var NOMS = ["nord", "nord-nord-est", "nord-est", "est-nord-est", "est", "est-sud-est", "sud-est", "sud-sud-est", "sud", "sud-sud-ouest", "sud-ouest", "ouest-sud-ouest", "ouest", "ouest-nord-ouest", "nord-ouest", "nord-nord-ouest"];
+        var reduit = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+        var affiche = 0, cible = 0, vu = false, derniereLecture = "", boucle = false;
+        function ecran() { var o = (screen.orientation && typeof screen.orientation.angle === "number") ? screen.orientation.angle : (typeof window.orientation === "number" ? window.orientation : 0); return o || 0; }
+        function ecrire() {
+          var h = Math.round(affiche) % 360;
+          el("disque").setAttribute("transform", "rotate(" + (-affiche).toFixed(2) + " " + cx + " " + cy + ")");
+          var texte = h + "°";
+          majEcart(); majVerrou();
+          if (texte !== derniereLecture) { derniereLecture = texte; el("deg").textContent = texte; el("dir").textContent = NOMS[Math.round(h / 22.5) % 16]; svg.setAttribute("aria-label", "Boussole : cap " + h + " degrés, " + NOMS[Math.round(h / 22.5) % 16] + "."); }
+        }
+        function boucler() {
+          var ecart = ((cible - affiche + 540) % 360) - 180;
+          if (reduit || Math.abs(ecart) < 0.15) { affiche = cible; boucle = false; ecrire(); return; }
+          affiche = (affiche + ecart * 0.25 + 360) % 360; ecrire(); requestAnimationFrame(boucler);
+        }
+        function viser(h) { capConnu = true; el("lock").disabled = false; cible = ((h % 360) + 360) % 360; if (!boucle) { boucle = true; requestAnimationFrame(boucler); } }
+        function etat(t, err) { el("etat").textContent = t; el("etat").className = err ? "erreur" : ""; }
+
+        function fr(n, dec) { return n.toLocaleString("fr-FR", { minimumFractionDigits: dec, maximumFractionDigits: dec }); }
+        function calculer(a, b) {
+          var f1 = a.lat * PIC, f2 = b.lat * PIC, dl = (b.lon - a.lon) * PIC;
+          var h = Math.pow(Math.sin((f2 - f1) / 2), 2) + Math.cos(f1) * Math.cos(f2) * Math.pow(Math.sin(dl / 2), 2);
+          var dist = 2 * 6371008.8 * Math.asin(Math.min(1, Math.sqrt(h)));
+          var cap = Math.atan2(Math.sin(dl) * Math.cos(f2), Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl)) / PIC;
+          return { dist: dist, cap: (cap + 360) % 360 };
+        }
+        function msgDest(t) { el("dest-msg").textContent = t; }
+        function msgPos(t) { el("pos-msg").textContent = t; }
+        function distTexte(m) { return m >= 1000 ? fr(m / 1000, m >= 100000 ? 0 : 1) + " km" : Math.round(m) + " m"; }
+        function consigne(r, nom) {
+          if (r.dist < 30) return "Vous êtes arrivé (à moins de 30 m).";
+          if (!capConnu) return "Activez la boussole pour savoir de quel côté tourner.";
+          var e = ((r.cap - affiche + 540) % 360) - 180, a = Math.round(Math.abs(e));
+          return a < 5 ? "Vous faites face " + nom + "." : "Tournez de " + a + "° vers la " + (e > 0 ? "droite" : "gauche") + ".";
+        }
+        function majEcart() {
+          if (dest && rel) { var t = consigne(rel, "à la destination"); if (t !== derEcart) { derEcart = t; el("dest-ecart").textContent = t; } }
+          if (sauve && relP) { var u = consigne(relP, "au point mémorisé"); if (u !== derEcartP) { derEcartP = u; el("pt-ecart").textContent = u; } }
+        }
+        function cible2(r) { return Math.round(r.cap) % 360 + "° (" + NOMS[Math.round(r.cap / 22.5) % 16] + ")"; }
+        function majDest() {
+          if (!dest || !pos) return;
+          rel = calculer(pos, dest);
+          var texte = distTexte(rel.dist) + " à vol d'oiseau, cap " + cible2(rel);
+          if (texte !== derInfo) { derInfo = texte; el("dest-info").textContent = texte; }
+          el("repere").setAttribute("transform", "rotate(" + rel.cap.toFixed(1) + " " + cx + " " + cy + ")");
+          el("repere").setAttribute("visibility", "visible");
+          majEcart();
+        }
+        function majPoint() {
+          if (!sauve || !pos) return;
+          relP = calculer(pos, sauve);
+          el("pt-info").textContent = "Point mémorisé à " + sauve.heure + " : " + distTexte(relP.dist) + " à vol d'oiseau, cap " + cible2(relP);
+          el("repere-pt").setAttribute("transform", "rotate(" + relP.cap.toFixed(1) + " " + cx + " " + cy + ")");
+          el("repere-pt").setAttribute("visibility", "visible");
+          majEcart();
+        }
+        function dms(v, p, n) {
+          var h = v >= 0 ? p : n, t = Math.round(Math.abs(v) * 36000), d = Math.floor(t / 36000), r = t - d * 36000, m = Math.floor(r / 600), sec = (r - m * 600) / 10;
+          return d + "°" + (m < 10 ? "0" : "") + m + "′" + fr(sec, 1) + "″ " + h;
+        }
+        function majPosition() {
+          if (!pos) return;
+          el("pos-detail").hidden = false; el("pos-go").hidden = true;
+          var dec = pos.lat.toFixed(5) + ", " + pos.lon.toFixed(5), champ = el("coord-champ");
+          if (document.activeElement !== champ && champ.value !== dec) champ.value = dec;
+          el("pos-dms").textContent = dms(pos.lat, "N", "S") + ", " + dms(pos.lon, "E", "O");
+          var prec = Math.round(pos.prec);
+          el("pos-alt").textContent = (pos.alt !== null ? "Altitude : " + Math.round(pos.alt) + " m. " : "Altitude indisponible. ") + "Précision de la position : environ ±" + prec + " m." + (prec > 50 ? " Précision faible : sortez à l'air libre, loin des murs, et attendez quelques secondes." : "");
+          el("pos-secours").textContent = "À dire aux secours (112) : « Je suis à la latitude " + fr(Math.abs(pos.lat), 5) + " " + (pos.lat >= 0 ? "nord" : "sud") + ", longitude " + fr(Math.abs(pos.lon), 5) + " " + (pos.lon >= 0 ? "est" : "ouest") + ", avec une précision d'environ " + prec + " mètres. »";
+        }
+        var suivi = false, premier = true;
+        function surPosition(p) {
+          var c = p.coords;
+          pos = { lat: c.latitude, lon: c.longitude, alt: (typeof c.altitude === "number" && isFinite(c.altitude)) ? c.altitude : null, prec: c.accuracy || 0 };
+          if (dest) msgDest("Position trouvée, précision d'environ ±" + Math.round(pos.prec) + " m. Repère bleu sur le cadran : destination.");
+          if (premier) { premier = false; msgPos("Position trouvée. Elle reste sur votre appareil."); }
+          majDest(); majPosition(); majPoint();
+        }
+        function surErreur(err) {
+          var refus = err && err.code === 1, t = refus ? "Localisation refusée. Autorisez-la dans les réglages du navigateur, puis réessayez." : "Votre position est introuvable pour le moment.";
+          if (dest) msgDest(t);
+          msgPos(t);
+          if (refus) { suivi = false; el("pos-go").hidden = false; el("pos-go").disabled = false; }
+        }
+        function demarrerPosition() {
+          if (suivi) return;
+          if (!navigator.geolocation) { var t = "La localisation n'est pas disponible sur ce navigateur."; if (dest) msgDest(t); msgPos(t); el("pos-go").hidden = true; return; }
+          suivi = true; msgPos("Recherche de votre position…"); el("pos-go").hidden = true;
+          navigator.geolocation.watchPosition(surPosition, surErreur, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
+        }
+        function suivre() {
+          el("dest-bloc").hidden = false;
+          if (DONNEES && DONNEES.erreur) { msgDest(DONNEES.erreur); return; }
+          if (!dest) { el("dest-bloc").hidden = true; return; }
+          el("t-dest").textContent = "Vers " + dest.court;
+          msgDest("Recherche de votre position…");
+          demarrerPosition();
+        }
+        el("pos-go").addEventListener("click", demarrerPosition);
+        el("copie").addEventListener("click", function () {
+          var champ = el("coord-champ"), v = champ.value;
+          function repli() {
+            var ok = false; champ.focus(); champ.select();
+            try { ok = document.execCommand("copy"); } catch (x) { ok = false; }
+            msgPos(ok ? "Coordonnées copiées." : "Copie automatique impossible : le champ est sélectionné, copiez-le avec votre appareil.");
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(v).then(function () { msgPos("Coordonnées copiées."); }, repli); else repli();
+        });
+        el("pt-sauve").addEventListener("click", function () {
+          if (!pos) return;
+          sauve = { lat: pos.lat, lon: pos.lon, heure: new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) };
+          el("pt-bloc").hidden = false; derEcartP = ""; majPoint();
+          msgPos("Point mémorisé : " + pos.lat.toFixed(5) + ", " + pos.lon.toFixed(5) + ".");
+        });
+        el("pt-efface").addEventListener("click", function () {
+          sauve = null; relP = null; el("pt-bloc").hidden = true; el("repere-pt").setAttribute("visibility", "hidden"); msgPos("Point mémorisé effacé.");
+        });
+
+        var eb = 0, ebOk = false, aTop = null, aBase = null, derAng = "";
+        function fmtAng(v) { return (v < 0 ? "−" : "+") + fr(Math.abs(v), 1) + "°"; }
+        function poserBord(v, direct) {
+          if (!ebOk || direct) eb = v; else eb += (v - eb) * 0.4;
+          if (!ebOk) { ebOk = true; el("top").disabled = false; el("pied").disabled = false; }
+          var t = fmtAng(eb);
+          if (t !== derAng) { derAng = t; el("ang").textContent = t; }
+        }
+        function nombre(id) { var v = parseFloat(String(el(id).value).replace(",", ".")); return isFinite(v) ? v : NaN; }
+        function calcHauteur() {
+          var d = nombre("dist"), oeil = nombre("oeil"), val = "—", txt = "";
+          var enr = []; if (aTop !== null) enr.push("sommet " + fmtAng(aTop)); if (aBase !== null) enr.push("pied " + fmtAng(aBase));
+          if (aTop === null) txt = aBase === null ? "Visez le sommet, puis touchez « Enregistrer le sommet »." : "Pied enregistré (" + fmtAng(aBase) + "). Visez maintenant le sommet.";
+          else if (!(d > 0)) txt = "Saisissez la distance qui vous sépare de l'objet. Angles enregistrés : " + enr.join(", ") + ".";
+          else if (Math.abs(aTop) > 80 || (aBase !== null && Math.abs(aBase) > 80)) txt = "Angle trop proche de la verticale (plus de 80°) : reculez et recommencez.";
+          else if (aBase !== null && aTop <= aBase) txt = "Le sommet doit être visé plus haut que le pied : effacez et recommencez.";
+          else {
+            var t = Math.tan(aTop * PIC), c2 = Math.pow(Math.cos(aTop * PIC), 2), h, err, o = oeil > 0 ? oeil : 1.6;
+            if (aBase !== null) { h = d * (t - Math.tan(aBase * PIC)); err = d * (1 / c2 + 1 / Math.pow(Math.cos(aBase * PIC), 2)) * PIC; }
+            else { h = o + d * t; err = d / c2 * PIC; }
+            if (h <= 0) txt = "Le résultat est négatif : vérifiez la distance et les angles.";
+            else {
+              val = fr(h, 1) + " m";
+              txt = "Angles : " + enr.join(", ") + ", distance " + fr(d, 1) + " m" + (aBase === null ? ", plus " + fr(o, 2) + " m pour la hauteur de vos yeux" : "") + ". Une erreur de visée de 1° modifie le résultat d'environ ±" + fr(err, 1) + " m.";
+            }
+          }
+          el("haut-val").textContent = val; el("haut-txt").textContent = txt;
+        }
+        el("top").addEventListener("click", function () { aTop = Math.round(eb * 10) / 10; calcHauteur(); });
+        el("pied").addEventListener("click", function () { aBase = Math.round(eb * 10) / 10; calcHauteur(); });
+        el("efface").addEventListener("click", function () { aTop = null; aBase = null; calcHauteur(); });
+        el("dist").addEventListener("input", calcHauteur);
+        el("oeil").addEventListener("input", calcHauteur);
+        el("simh").addEventListener("input", function () { poserBord(+this.value, true); });
+
+        var vibEtat = "tenu", vibDernier = 0;
+        function vibrer(e, a) {
+          if (!navigator.vibrate || !el("vib").checked) return;
+          var t = Date.now();
+          if (vibEtat === "tenu" && a >= 8) { vibEtat = "derive"; vibDernier = 0; }
+          else if (vibEtat === "derive" && a < 5) { vibEtat = "tenu"; try { navigator.vibrate(40); } catch (x) { /* vibration refusée */ } return; }
+          if (vibEtat === "derive" && t - vibDernier > 2500) { vibDernier = t; try { navigator.vibrate(e > 0 ? [100, 80, 100] : [150]); } catch (x) { /* vibration refusée */ } }
+        }
+        function majVerrou() {
+          if (verrou === null) return;
+          var e = ((verrou - affiche + 540) % 360) - 180, a = Math.round(Math.abs(e));
+          vibrer(e, a);
+          var t = "Cap verrouillé : " + verrou + "° (" + NOMS[Math.round(verrou / 22.5) % 16] + "). " + (a < 3 ? "Cap tenu." : "Écart de " + a + "° : tournez vers la " + (e > 0 ? "droite" : "gauche") + ".");
+          if (t !== derVerrou) { derVerrou = t; el("lock-info").textContent = t; }
+        }
+        el("lock").addEventListener("click", function () {
+          if (verrou === null) {
+            verrou = Math.round(cible) % 360;
+            el("marque-cap").setAttribute("transform", "rotate(" + verrou + " " + cx + " " + cy + ")");
+            el("marque-cap").setAttribute("visibility", "visible");
+            el("lock").textContent = "Déverrouiller le cap"; el("lock-info").hidden = false; derVerrou = ""; vibEtat = "tenu"; el("vib-lab").hidden = !navigator.vibrate; majVerrou();
+          } else {
+            verrou = null; el("marque-cap").setAttribute("visibility", "hidden");
+            el("lock").textContent = "Verrouiller le cap"; el("lock-info").hidden = true; el("vib-lab").hidden = true;
+          }
+        });
+
+        function lecture(e) {
+          var h;
+          if (typeof e.beta === "number" && typeof e.gamma === "number" && !isNaN(e.beta) && !isNaN(e.gamma)) { mesurer(e.beta, e.gamma); poserBord(Math.asin(Math.max(-1, Math.min(1, Math.sin(e.beta * PIC)))) / PIC, false); }
+          if (typeof e.webkitCompassHeading === "number" && !isNaN(e.webkitCompassHeading)) h = e.webkitCompassHeading;
+          else if (e.alpha !== null && e.alpha !== undefined && (e.absolute === true || e.type === "deviceorientationabsolute")) h = 360 - e.alpha;
+          else return;
+          if (!vu) { vu = true; el("manuel").hidden = true; el("go").hidden = true; etat("Boussole active. Tenez l'appareil à plat pour une mesure plus stable."); }
+          if (typeof e.webkitCompassAccuracy === "number" && e.webkitCompassAccuracy >= 0) etat("Boussole active, précision d'environ ±" + Math.round(e.webkitCompassAccuracy) + "°.");
+          viser(h + ecran());
+        }
+        function ecouter() {
+          window.addEventListener("deviceorientationabsolute", lecture, true);
+          window.addEventListener("deviceorientation", lecture, true);
+          etat("Recherche du capteur d'orientation…");
+          setTimeout(function () {
+            if (vu) return;
+            etat("Aucun capteur d'orientation détecté sur cet appareil (ordinateur ?). Utilisez les curseurs pour simuler un cap et une inclinaison.", true);
+            el("manuel").hidden = false; el("go").hidden = true;
+          }, 3500);
+        }
+        var DOE = window.DeviceOrientationEvent;
+        if (!DOE) { etat("Ce navigateur ne donne pas accès au capteur d'orientation.", true); el("manuel").hidden = false; }
+        else if (typeof DOE.requestPermission === "function") {
+          etat("Touchez le bouton pour autoriser l'accès au capteur d'orientation.");
+          el("go").hidden = false;
+          el("go").addEventListener("click", function () {
+            DOE.requestPermission().then(function (r) {
+              if (r === "granted") { el("go").hidden = true; ecouter(); }
+              else { etat("L'accès au capteur a été refusé. Autorisez-le dans les réglages du navigateur (Safari, Mouvement et orientation), puis réessayez.", true); el("manuel").hidden = false; }
+            }, function () { etat("L'accès au capteur n'a pas pu être demandé. Réessayez, ou ouvrez cette page directement dans Safari.", true); el("manuel").hidden = false; });
+          });
+        } else { ecouter(); }
+        el("sim").addEventListener("input", function () { viser(+this.value); });
+        ecrire();
+        dessinerNiveau();
+        calcHauteur();
+        suivre();
+      })();
+      </script>
+      </body>
+      </html>
+
+  - id: page
+    type: python
+    description: "Localisation de la destination et ouverture de la page"
+    code: |
+      import json, os, pathlib, secrets, shutil, urllib.parse, urllib.request, webbrowser
+
+      def get(url):
+          requete = urllib.request.Request(url, headers={"User-Agent": "FlowPortal/1.0 (+https://github.com/artydev/flow)"})
+          with urllib.request.urlopen(requete, timeout=15) as r:
+              return json.load(r)
+
+      def localiser(texte):
+          """Géocodage Géoplateforme de l'IGN (sans clé) : adresses d'abord, puis lieux nommés."""
+          for index in ("address", "poi"):
+              geo = get("https://data.geopf.fr/geocodage/search?" + urllib.parse.urlencode({"q": texte, "limit": 1, "index": index}))
+              trouve = (geo.get("features") or [None])[0]
+              if trouve:
+                  lon, lat = float(trouve["geometry"]["coordinates"][0]), float(trouve["geometry"]["coordinates"][1])
+                  if -90 <= lat <= 90 and -180 <= lon <= 180:
+                      return {"lat": lat, "lon": lon, "court": texte[:60]}
+          return None
+
+      texte = pathlib.Path("output/{{run_id}}/arrivee.txt").read_text(encoding="utf-8").strip()
+      charge = {"arrivee": None, "erreur": ""}
+      if len(texte) >= 2:
+          try:
+              trouve = localiser(texte)
+              if trouve:
+                  charge["arrivee"] = trouve
+              else:
+                  charge["erreur"] = "« " + texte[:60] + " » est introuvable : la boussole reste disponible sans destination."
+          except Exception as erreur:
+              code = getattr(erreur, "code", None)
+              charge["erreur"] = "Le service de localisation ne répond pas (" + ("HTTP {}".format(code) if code else type(erreur).__name__) + ") : la boussole reste disponible sans destination."
+
+      texte_json = json.dumps(charge, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+      modele = pathlib.Path("output/{{run_id}}/modele.html").read_text(encoding="utf-8")
+      page = "output/{{run_id}}/boussole.html"
+      pathlib.Path(page).write_text(modele.replace("__DONNEES__", texte_json), encoding="utf-8")
+
+      base = (os.environ.get("FLOWPORTAL_PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+      if base.startswith("https://"):
+          page_id = secrets.token_urlsafe(16)
+          dossier = pathlib.Path("tmp/public/pages")
+          dossier.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(page, dossier / (page_id + ".html"))
+          print("FLOWPORTAL_OPEN=" + base + "/api/public/page/" + page_id)
+      else:
+          print("FLOWPORTAL_OPEN=" + page)
+          if not webbrowser.open_new_tab(pathlib.Path(page).resolve().as_uri()):
+              print("Boussole : " + page)
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Boussole ouverte"

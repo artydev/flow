@@ -1,0 +1,180 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Memory : capitales"
+category: Jeux
+description: >-
+  Un jeu de Memory : retournez deux cartes pour associer chaque pays à sa capitale (ou chaque région française à son
+  chef-lieu). Thèmes : France, Europe, Afrique, Asie, Amériques, Océanie ou monde entier ; 6 à 12 paires. Compte les
+  coups et le temps, garde le meilleur score tant que la page reste ouverte. Jouable au clavier et avec un lecteur
+  d'écran (chaque carte annonce son état, les paires trouvées sont annoncées). Aucune saisie : la page s'ouvre
+  directement, les données sont incluses (pas de réseau). Avec FLOWPORTAL_PUBLIC_BASE_URL (https) la page est servie à
+  une adresse aléatoire (/api/public/page/<id>, expire après 15 minutes) : utilisable sur la page publique.
+
+steps:
+
+  - id: modele
+    type: file_write
+    description: "Écriture de la page du jeu"
+    path: 'output/{{run_id}}/memory.html'
+    content: |
+      <!DOCTYPE html>
+      <html lang="fr">
+      <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Memory : capitales</title>
+      <style>
+        :root { color-scheme: light dark; --bg:#eef3ee; --carte:#fff; --texte:#14301f; --doux:#46594d; --bord:#b7c8bc; --accent:#1f6b3a; --accent-texte:#fff; --dos:#1f6b3a; --dos-texte:#fff; --face-a:#e1eee5; --face-b:#fdf1d6; --ok:#cfe8d6; --focus:#0b57d0; }
+        @media (prefers-color-scheme: dark) { :root { --bg:#111a14; --carte:#18241c; --texte:#eaf3ec; --doux:#b3c4b8; --bord:#43594a; --accent:#6fd596; --accent-texte:#0b1f12; --dos:#2c4a37; --dos-texte:#eaf3ec; --face-a:#22362a; --face-b:#3a3320; --ok:#2e5a3c; --focus:#8ab4ff; } }
+        * { box-sizing:border-box; }
+        body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px 16px; background:var(--bg); color:var(--texte); font:1.0625rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+        main { position:relative; width:100%; max-width:40rem; background:var(--carte); border:1px solid var(--bord); border-radius:16px; padding:24px; box-shadow:0 2px 12px rgba(0,0,0,.08); }
+        h1 { margin:0 0 4px; font-size:1.5rem; line-height:1.25; }
+        .intro { margin:0 0 16px; color:var(--doux); }
+        .reglages { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin:0 0 16px; }
+        .champ { display:flex; flex-direction:column; gap:4px; font-size:.9rem; color:var(--doux); }
+        select { font:inherit; color:var(--texte); background:var(--carte); border:2px solid var(--bord); border-radius:8px; padding:8px 10px; max-width:100%; }
+        .btn { font:inherit; font-weight:700; color:var(--accent-texte); background:var(--accent); border:2px solid var(--accent); border-radius:10px; padding:9px 18px; cursor:pointer; }
+        .btn:hover { filter:brightness(1.08); }
+        .infos { display:flex; flex-wrap:wrap; gap:6px 20px; margin:0 0 12px; font-variant-numeric:tabular-nums; }
+        .infos span { color:var(--doux); } .infos b { color:var(--texte); }
+        #plateau { display:grid; grid-template-columns:repeat(auto-fill,minmax(7rem,1fr)); gap:10px; margin:0 0 12px; padding:0; list-style:none; }
+        .c { width:100%; min-height:5.5rem; padding:8px; font:inherit; font-weight:700; line-height:1.25; text-align:center; border-radius:10px; border:2px solid var(--bord); cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; overflow-wrap:anywhere; hyphens:auto; color:var(--dos-texte); background:var(--dos); }
+        .c small { font-weight:400; font-size:.78rem; }
+        .c.ouverte.t0 { background:var(--face-a); color:var(--texte); border-style:solid; }
+        .c.ouverte.t1 { background:var(--face-b); color:var(--texte); border-style:dashed; }
+        .c.trouvee { background:var(--ok); color:var(--texte); border-color:var(--accent); border-style:solid; cursor:default; }
+        .c.trouvee::after { content:"\2713"; font-size:.9rem; }
+        .c .vide { font-size:1.6rem; }
+        #fin { margin:0 0 8px; padding:12px 14px; border-radius:10px; background:var(--ok); border:2px solid var(--accent); font-weight:700; }
+        .vh { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+        .note { margin:14px 0 0; padding-top:12px; border-top:1px solid var(--bord); color:var(--doux); font-size:.9rem; }
+        :focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+        @media (forced-colors: active) { .c { border-color:ButtonText; } .c.trouvee { border-color:Highlight; } }
+      </style>
+      </head>
+      <body>
+      <main>
+        <h1>Memory : capitales</h1>
+        <p class="intro" id="intro"></p>
+        <div class="reglages">
+          <div class="champ"><label for="theme">Thème</label><select id="theme"></select></div>
+          <div class="champ"><label for="nb">Nombre de paires</label><select id="nb"><option value="6">6</option><option value="8" selected>8</option><option value="10">10</option><option value="12">12</option></select></div>
+          <button class="btn" id="neuf" type="button">Nouvelle partie</button>
+        </div>
+        <p class="infos"><span>Coups : <b id="coups">0</b></span><span>Paires : <b id="paires">0</b> sur <b id="total">0</b></span><span>Temps : <b id="temps">0:00</b></span><span id="record"></span></p>
+        <div id="fin" hidden></div>
+        <ul id="plateau"></ul>
+        <div class="vh" id="annonce" role="status" aria-live="polite"></div>
+        <p class="note">Retournez deux cartes pour retrouver chaque paire. Les cartes en trait continu sont les pays, celles en pointillés les capitales. Au clavier, passez de carte en carte avec Tab, retournez avec Entrée ou Espace. Le meilleur score est gardé tant que cette page reste ouverte.</p>
+      </main>
+      <script>
+      (function () {
+        "use strict";
+        var DATA = {"themes": [{"id": "fr", "nom": "France : régions et chefs-lieux", "a": "Région", "b": "Chef-lieu", "paires": [["Auvergne-Rhône-Alpes", "Lyon"], ["Bourgogne-Franche-Comté", "Dijon"], ["Bretagne", "Rennes"], ["Centre-Val de Loire", "Orléans"], ["Corse", "Ajaccio"], ["Grand Est", "Strasbourg"], ["Hauts-de-France", "Lille"], ["Île-de-France", "Paris"], ["Normandie", "Rouen"], ["Nouvelle-Aquitaine", "Bordeaux"], ["Occitanie", "Toulouse"], ["Pays de la Loire", "Nantes"], ["Provence-Alpes-Côte d'Azur", "Marseille"], ["Guadeloupe", "Basse-Terre"], ["Martinique", "Fort-de-France"], ["Guyane", "Cayenne"], ["La Réunion", "Saint-Denis"], ["Mayotte", "Mamoudzou"]]}, {"id": "eu", "nom": "Europe", "a": "Pays", "b": "Capitale", "paires": [["Allemagne", "Berlin"], ["Autriche", "Vienne"], ["Belgique", "Bruxelles"], ["Bulgarie", "Sofia"], ["Croatie", "Zagreb"], ["Danemark", "Copenhague"], ["Espagne", "Madrid"], ["Estonie", "Tallinn"], ["Finlande", "Helsinki"], ["Grèce", "Athènes"], ["Hongrie", "Budapest"], ["Irlande", "Dublin"], ["Islande", "Reykjavik"], ["Italie", "Rome"], ["Lettonie", "Riga"], ["Lituanie", "Vilnius"], ["Norvège", "Oslo"], ["Pays-Bas", "Amsterdam"], ["Pologne", "Varsovie"], ["Portugal", "Lisbonne"], ["République tchèque", "Prague"], ["Roumanie", "Bucarest"], ["Royaume-Uni", "Londres"], ["Serbie", "Belgrade"], ["Slovaquie", "Bratislava"], ["Slovénie", "Ljubljana"], ["Suède", "Stockholm"], ["Suisse", "Berne"], ["Albanie", "Tirana"], ["Bosnie-Herzégovine", "Sarajevo"], ["Monténégro", "Podgorica"], ["Macédoine du Nord", "Skopje"], ["Moldavie", "Chisinau"], ["Biélorussie", "Minsk"], ["Ukraine", "Kiev"], ["Russie", "Moscou"]]}, {"id": "af", "nom": "Afrique", "a": "Pays", "b": "Capitale", "paires": [["Algérie", "Alger"], ["Angola", "Luanda"], ["Bénin", "Porto-Novo"], ["Botswana", "Gaborone"], ["Burkina Faso", "Ouagadougou"], ["Cameroun", "Yaoundé"], ["Côte d'Ivoire", "Yamoussoukro"], ["Égypte", "Le Caire"], ["Éthiopie", "Addis-Abeba"], ["Gabon", "Libreville"], ["Ghana", "Accra"], ["Guinée", "Conakry"], ["Kenya", "Nairobi"], ["Madagascar", "Antananarivo"], ["Mali", "Bamako"], ["Maroc", "Rabat"], ["Mauritanie", "Nouakchott"], ["Niger", "Niamey"], ["Nigeria", "Abuja"], ["Ouganda", "Kampala"], ["République démocratique du Congo", "Kinshasa"], ["Congo", "Brazzaville"], ["Sénégal", "Dakar"], ["Tanzanie", "Dodoma"], ["Tchad", "N'Djamena"], ["Togo", "Lomé"], ["Tunisie", "Tunis"], ["Zambie", "Lusaka"], ["Zimbabwe", "Harare"], ["Rwanda", "Kigali"], ["Mozambique", "Maputo"], ["Namibie", "Windhoek"], ["Libye", "Tripoli"], ["Soudan", "Khartoum"], ["Somalie", "Mogadiscio"], ["Comores", "Moroni"]]}, {"id": "as", "nom": "Asie", "a": "Pays", "b": "Capitale", "paires": [["Afghanistan", "Kaboul"], ["Arabie saoudite", "Riyad"], ["Arménie", "Erevan"], ["Azerbaïdjan", "Bakou"], ["Bangladesh", "Dacca"], ["Bhoutan", "Thimphou"], ["Cambodge", "Phnom Penh"], ["Chine", "Pékin"], ["Corée du Sud", "Séoul"], ["Corée du Nord", "Pyongyang"], ["Géorgie", "Tbilissi"], ["Inde", "New Delhi"], ["Irak", "Bagdad"], ["Iran", "Téhéran"], ["Japon", "Tokyo"], ["Jordanie", "Amman"], ["Kazakhstan", "Astana"], ["Laos", "Vientiane"], ["Liban", "Beyrouth"], ["Malaisie", "Kuala Lumpur"], ["Mongolie", "Oulan-Bator"], ["Népal", "Katmandou"], ["Ouzbékistan", "Tachkent"], ["Pakistan", "Islamabad"], ["Philippines", "Manille"], ["Qatar", "Doha"], ["Syrie", "Damas"], ["Thaïlande", "Bangkok"], ["Turquie", "Ankara"], ["Vietnam", "Hanoï"], ["Yémen", "Sanaa"], ["Émirats arabes unis", "Abou Dabi"], ["Oman", "Mascate"]]}, {"id": "am", "nom": "Amériques", "a": "Pays", "b": "Capitale", "paires": [["Argentine", "Buenos Aires"], ["Brésil", "Brasilia"], ["Canada", "Ottawa"], ["Chili", "Santiago"], ["Colombie", "Bogota"], ["Costa Rica", "San José"], ["Cuba", "La Havane"], ["Équateur", "Quito"], ["États-Unis", "Washington"], ["Haïti", "Port-au-Prince"], ["Honduras", "Tegucigalpa"], ["Jamaïque", "Kingston"], ["Mexique", "Mexico"], ["Nicaragua", "Managua"], ["Paraguay", "Asunción"], ["Pérou", "Lima"], ["République dominicaine", "Saint-Domingue"], ["Salvador", "San Salvador"], ["Uruguay", "Montevideo"], ["Venezuela", "Caracas"], ["Trinité-et-Tobago", "Port-d'Espagne"], ["Bahamas", "Nassau"]]}, {"id": "oc", "nom": "Océanie", "a": "Pays", "b": "Capitale", "paires": [["Australie", "Canberra"], ["Nouvelle-Zélande", "Wellington"], ["Fidji", "Suva"], ["Papouasie-Nouvelle-Guinée", "Port Moresby"], ["Samoa", "Apia"], ["Tonga", "Nuku'alofa"], ["Vanuatu", "Port-Vila"], ["Îles Salomon", "Honiara"]]}, {"id": "mo", "nom": "Monde entier", "a": "Pays", "b": "Capitale", "paires": [["Allemagne", "Berlin"], ["Autriche", "Vienne"], ["Belgique", "Bruxelles"], ["Bulgarie", "Sofia"], ["Croatie", "Zagreb"], ["Danemark", "Copenhague"], ["Espagne", "Madrid"], ["Estonie", "Tallinn"], ["Finlande", "Helsinki"], ["Grèce", "Athènes"], ["Hongrie", "Budapest"], ["Irlande", "Dublin"], ["Islande", "Reykjavik"], ["Italie", "Rome"], ["Lettonie", "Riga"], ["Lituanie", "Vilnius"], ["Norvège", "Oslo"], ["Pays-Bas", "Amsterdam"], ["Pologne", "Varsovie"], ["Portugal", "Lisbonne"], ["République tchèque", "Prague"], ["Roumanie", "Bucarest"], ["Royaume-Uni", "Londres"], ["Serbie", "Belgrade"], ["Slovaquie", "Bratislava"], ["Slovénie", "Ljubljana"], ["Suède", "Stockholm"], ["Suisse", "Berne"], ["Albanie", "Tirana"], ["Bosnie-Herzégovine", "Sarajevo"], ["Monténégro", "Podgorica"], ["Macédoine du Nord", "Skopje"], ["Moldavie", "Chisinau"], ["Biélorussie", "Minsk"], ["Ukraine", "Kiev"], ["Russie", "Moscou"], ["Algérie", "Alger"], ["Angola", "Luanda"], ["Bénin", "Porto-Novo"], ["Botswana", "Gaborone"], ["Burkina Faso", "Ouagadougou"], ["Cameroun", "Yaoundé"], ["Côte d'Ivoire", "Yamoussoukro"], ["Égypte", "Le Caire"], ["Éthiopie", "Addis-Abeba"], ["Gabon", "Libreville"], ["Ghana", "Accra"], ["Guinée", "Conakry"], ["Kenya", "Nairobi"], ["Madagascar", "Antananarivo"], ["Mali", "Bamako"], ["Maroc", "Rabat"], ["Mauritanie", "Nouakchott"], ["Niger", "Niamey"], ["Nigeria", "Abuja"], ["Ouganda", "Kampala"], ["République démocratique du Congo", "Kinshasa"], ["Congo", "Brazzaville"], ["Sénégal", "Dakar"], ["Tanzanie", "Dodoma"], ["Tchad", "N'Djamena"], ["Togo", "Lomé"], ["Tunisie", "Tunis"], ["Zambie", "Lusaka"], ["Zimbabwe", "Harare"], ["Rwanda", "Kigali"], ["Mozambique", "Maputo"], ["Namibie", "Windhoek"], ["Libye", "Tripoli"], ["Soudan", "Khartoum"], ["Somalie", "Mogadiscio"], ["Comores", "Moroni"], ["Afghanistan", "Kaboul"], ["Arabie saoudite", "Riyad"], ["Arménie", "Erevan"], ["Azerbaïdjan", "Bakou"], ["Bangladesh", "Dacca"], ["Bhoutan", "Thimphou"], ["Cambodge", "Phnom Penh"], ["Chine", "Pékin"], ["Corée du Sud", "Séoul"], ["Corée du Nord", "Pyongyang"], ["Géorgie", "Tbilissi"], ["Inde", "New Delhi"], ["Irak", "Bagdad"], ["Iran", "Téhéran"], ["Japon", "Tokyo"], ["Jordanie", "Amman"], ["Kazakhstan", "Astana"], ["Laos", "Vientiane"], ["Liban", "Beyrouth"], ["Malaisie", "Kuala Lumpur"], ["Mongolie", "Oulan-Bator"], ["Népal", "Katmandou"], ["Ouzbékistan", "Tachkent"], ["Pakistan", "Islamabad"], ["Philippines", "Manille"], ["Qatar", "Doha"], ["Syrie", "Damas"], ["Thaïlande", "Bangkok"], ["Turquie", "Ankara"], ["Vietnam", "Hanoï"], ["Yémen", "Sanaa"], ["Émirats arabes unis", "Abou Dabi"], ["Oman", "Mascate"], ["Argentine", "Buenos Aires"], ["Brésil", "Brasilia"], ["Canada", "Ottawa"], ["Chili", "Santiago"], ["Colombie", "Bogota"], ["Costa Rica", "San José"], ["Cuba", "La Havane"], ["Équateur", "Quito"], ["États-Unis", "Washington"], ["Haïti", "Port-au-Prince"], ["Honduras", "Tegucigalpa"], ["Jamaïque", "Kingston"], ["Mexique", "Mexico"], ["Nicaragua", "Managua"], ["Paraguay", "Asunción"], ["Pérou", "Lima"], ["République dominicaine", "Saint-Domingue"], ["Salvador", "San Salvador"], ["Uruguay", "Montevideo"], ["Venezuela", "Caracas"], ["Trinité-et-Tobago", "Port-d'Espagne"], ["Bahamas", "Nassau"], ["Australie", "Canberra"], ["Nouvelle-Zélande", "Wellington"], ["Fidji", "Suva"], ["Papouasie-Nouvelle-Guinée", "Port Moresby"], ["Samoa", "Apia"], ["Tonga", "Nuku'alofa"], ["Vanuatu", "Port-Vila"], ["Îles Salomon", "Honiara"]]}]};
+        function el(i) { return document.getElementById(i); }
+        var themeSel = el("theme"), nbSel = el("nb");
+        DATA.themes.forEach(function (t) { var o = document.createElement("option"); o.value = t.id; o.textContent = t.nom; themeSel.appendChild(o); });
+        function aleaInt(n) { var b = new Uint32Array(1); crypto.getRandomValues(b); return b[0] % n; }
+        function melanger(t) { t = t.slice(); for (var i = t.length - 1; i > 0; i--) { var j = aleaInt(i + 1), x = t[i]; t[i] = t[j]; t[j] = x; } return t; }
+        var cartes = [], ouvertes = [], trouvees = 0, coups = 0, verrou = false, attente = null, debut = 0, chrono = null, theme = null, npaires = 0, records = {};
+        function annonce(t) { el("annonce").textContent = ""; setTimeout(function () { el("annonce").textContent = t; }, 30); }
+        function fmt(s) { return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); }
+        function etiquette(c, i) {
+          var n = "Carte " + (i + 1) + " sur " + cartes.length + ", ";
+          if (c.etat === "cachee") return n + "face cachée";
+          var type = c.type === 0 ? theme.a.toLowerCase() : theme.b.toLowerCase();
+          return n + type + " : " + c.texte + (c.etat === "trouvee" ? ", paire trouvée" : "");
+        }
+        function dessiner(c, i) {
+          var b = c.bouton;
+          b.className = "c" + (c.etat === "cachee" ? "" : " ouverte t" + c.type) + (c.etat === "trouvee" ? " trouvee" : "");
+          b.textContent = "";
+          if (c.etat === "cachee") { var q = document.createElement("span"); q.className = "vide"; q.setAttribute("aria-hidden", "true"); q.textContent = "?"; b.appendChild(q); }
+          else { var p = document.createElement("small"); p.setAttribute("aria-hidden", "true"); p.textContent = c.type === 0 ? theme.a : theme.b; var t = document.createElement("span"); t.setAttribute("aria-hidden", "true"); t.textContent = c.texte; b.appendChild(p); b.appendChild(t); }
+          b.setAttribute("aria-label", etiquette(c, i));
+          b.setAttribute("aria-disabled", c.etat === "trouvee" ? "true" : "false");
+        }
+        function cacher() {
+          if (attente) { clearTimeout(attente); attente = null; }
+          ouvertes.forEach(function (i) { cartes[i].etat = "cachee"; dessiner(cartes[i], i); });
+          ouvertes = []; verrou = false;
+        }
+        function majInfos() {
+          el("coups").textContent = coups; el("paires").textContent = trouvees; el("total").textContent = npaires;
+          var r = records[theme.id + npaires];
+          el("record").textContent = r ? "Meilleur : " + r + " coups" : "";
+        }
+        function cliquer(i) {
+          var c = cartes[i];
+          if (c.etat === "trouvee") return;
+          if (verrou) { cacher(); }
+          if (c.etat === "ouverte") return;
+          if (!debut) { debut = Date.now(); chrono = setInterval(function () { el("temps").textContent = fmt(Math.round((Date.now() - debut) / 1000)); }, 1000); }
+          c.etat = "ouverte"; ouvertes.push(i); dessiner(c, i);
+          if (ouvertes.length === 1) { annonce("Carte " + (i + 1) + " retournée : " + c.texte + ", " + (c.type === 0 ? theme.a : theme.b).toLowerCase() + "."); return; }
+          coups++;
+          var a = cartes[ouvertes[0]], b = c;
+          if (a.paire === b.paire) {
+            a.etat = b.etat = "trouvee"; dessiner(a, ouvertes[0]); dessiner(b, i); ouvertes = []; trouvees++; majInfos();
+            var pays = a.type === 0 ? a.texte : b.texte, cap = a.type === 0 ? b.texte : a.texte;
+            if (trouvees === npaires) {
+              clearInterval(chrono); var s = Math.round((Date.now() - debut) / 1000), cle = theme.id + npaires;
+              var rec = !records[cle] || coups < records[cle]; if (rec) records[cle] = coups; majInfos();
+              var msg = "Bravo, toutes les paires sont trouvées en " + coups + " coups et " + fmt(s) + (rec ? ". Nouveau meilleur score." : ".");
+              el("fin").hidden = false; el("fin").textContent = msg; annonce("Paire trouvée : " + pays + " et " + cap + ". " + msg);
+            } else annonce("Paire trouvée : " + pays + " et " + cap + ". " + (npaires - trouvees) + " restantes.");
+          } else {
+            majInfos(); verrou = true;
+            annonce("Carte " + (i + 1) + " retournée : " + c.texte + ". Ce n'est pas une paire, les cartes vont se cacher.");
+            attente = setTimeout(cacher, 1600);
+          }
+        }
+        function nouvelle() {
+          if (attente) clearTimeout(attente); if (chrono) clearInterval(chrono);
+          attente = null; chrono = null; debut = 0; ouvertes = []; verrou = false; trouvees = 0; coups = 0;
+          theme = DATA.themes.filter(function (t) { return t.id === themeSel.value; })[0];
+          npaires = Math.min(+nbSel.value, theme.paires.length);
+          var choix = melanger(theme.paires).slice(0, npaires), liste = [];
+          choix.forEach(function (p, k) { liste.push({ paire: k, type: 0, texte: p[0] }); liste.push({ paire: k, type: 1, texte: p[1] }); });
+          liste = melanger(liste);
+          var pl = el("plateau"); pl.textContent = ""; cartes = [];
+          liste.forEach(function (c, i) {
+            c.etat = "cachee"; var li = document.createElement("li"), b = document.createElement("button"); b.type = "button"; c.bouton = b;
+            b.addEventListener("click", function () { cliquer(i); }); li.appendChild(b); pl.appendChild(li); cartes.push(c);
+          });
+          cartes.forEach(dessiner);
+          el("temps").textContent = "0:00"; el("fin").hidden = true; el("fin").textContent = "";
+          el("intro").textContent = theme.a === "Région" ? "Associez chaque région à son chef-lieu." : "Associez chaque pays à sa capitale.";
+          majInfos(); annonce("Nouvelle partie : " + npaires + " paires, " + cartes.length + " cartes, thème " + theme.nom + ".");
+        }
+        el("neuf").addEventListener("click", nouvelle);
+        themeSel.addEventListener("change", nouvelle); nbSel.addEventListener("change", nouvelle);
+        nouvelle();
+      })();
+      </script>
+      </body>
+      </html>
+
+  - id: page
+    type: python
+    description: "Ouverture du jeu"
+    code: |
+      import os, pathlib, secrets, shutil, webbrowser
+
+      page = "output/{{run_id}}/memory.html"
+      base = (os.environ.get("FLOWPORTAL_PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+      if base.startswith("https://"):
+          page_id = secrets.token_urlsafe(16)
+          dossier = pathlib.Path("tmp/public/pages")
+          dossier.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(page, dossier / (page_id + ".html"))
+          print("FLOWPORTAL_OPEN=" + base + "/api/public/page/" + page_id)
+      else:
+          print("FLOWPORTAL_OPEN=" + page)
+          if not webbrowser.open_new_tab(pathlib.Path(page).resolve().as_uri()):
+              print("Memory : " + page)
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Memory ouvert"

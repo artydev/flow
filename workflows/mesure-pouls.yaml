@@ -1,0 +1,289 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Mesure du pouls (caméra)"
+category: Santé
+description: >-
+  Mesure la fréquence cardiaque avec la caméra arrière du téléphone : le bout du doigt posé sur l'objectif (et sur
+  le flash, allumé automatiquement sur Android avec Chrome) laisse passer la lumière, dont la couleur varie à chaque
+  battement. La page affiche la courbe en direct, le nombre de battements par minute et la qualité du signal après
+  30 secondes. Tout se calcule dans la page, sur l'appareil : aucune image n'est enregistrée ni envoyée, aucune clé,
+  aucun agent. Sur iPhone, Safari ne permet pas d'allumer le flash : il faut une lampe devant le doigt. Repère de
+  bien-être seulement : ce n'est pas un appareil médical et il ne détecte pas les troubles du rythme.
+
+steps:
+
+  - id: modele
+    type: file_write
+    description: "Écriture de la page de mesure"
+    path: output/{{run_id}}/pouls.html
+    content: |
+      <!DOCTYPE html>
+      <html lang="fr">
+      <!-- flowportal:camera -->
+      <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Mesure du pouls par la caméra</title>
+      <style>
+        :root { color-scheme: light dark; --bg:#f6f4f4; --carte:#fff; --texte:#231a1b; --doux:#5f5253; --bord:#d9d0d1; --accent:#b3261e; --accent-texte:#fff; --ok:#1d6b3a; --focus:#0b57d0; }
+        @media (prefers-color-scheme: dark) { :root { --bg:#161213; --carte:#211b1c; --texte:#f4eded; --doux:#bcaeaf; --bord:#473b3c; --accent:#ff8a80; --accent-texte:#2a0a08; --ok:#7fd69b; --focus:#8ab4ff; } }
+        * { box-sizing:border-box; }
+        body { margin:0; background:var(--bg); color:var(--texte); font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; padding:20px 14px 40px; }
+        [hidden] { display:none !important; }
+        main { max-width:34rem; margin:0 auto; }
+        h1 { font-size:1.6rem; line-height:1.2; margin:0 0 6px; }
+        .intro { margin:0 0 16px; color:var(--doux); }
+        .carte { background:var(--carte); border:1px solid var(--bord); border-radius:16px; padding:20px; }
+        .bpm { text-align:center; margin:0 0 6px; }
+        #bpm { font-size:4.2rem; font-weight:800; line-height:1; font-variant-numeric:tabular-nums; }
+        .unite { display:block; color:var(--doux); font-size:.95rem; margin-top:2px; }
+        canvas { display:block; width:100%; height:auto; background:var(--bg); border:1px solid var(--bord); border-radius:10px; margin:10px 0; }
+        progress { width:100%; height:.9rem; accent-color:var(--accent); }
+        #etat { margin:10px 0 4px; font-weight:600; min-height:3.2em; }
+        #qualite { margin:0 0 10px; color:var(--doux); font-size:.95rem; min-height:1.5em; }
+        .actions { display:flex; flex-wrap:wrap; gap:10px; justify-content:center; margin-top:8px; }
+        button { font:inherit; font-weight:700; border-radius:12px; padding:11px 22px; cursor:pointer; border:2px solid var(--accent); }
+        #go { background:var(--accent); color:var(--accent-texte); }
+        #stop { background:transparent; color:var(--texte); }
+        button:disabled { opacity:.55; cursor:default; }
+        details { margin:16px 0 0; }
+        summary { cursor:pointer; font-weight:600; }
+        details ul { margin:8px 0 0; padding-left:1.2rem; }
+        .note { margin:16px 0 0; color:var(--doux); font-size:.9rem; }
+        #v { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
+        :focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+        @media (forced-colors: active) { button { border-color:ButtonText; } }
+      </style>
+      </head>
+      <body>
+      <main>
+        <h1>Mesure du pouls</h1>
+        <p class="intro">Posez le bout de l'index sur l'objectif de la caméra arrière et sur le flash, sans appuyer fort, puis restez immobile pendant 30 secondes.</p>
+        <section class="carte" aria-labelledby="t-res">
+          <h2 id="t-res" class="sr" style="position:absolute;left:-9999px">Résultat</h2>
+          <div class="bpm"><span id="bpm">--</span><span class="unite">battements par minute</span></div>
+          <canvas id="onde" width="600" height="140" role="img" aria-label="Courbe du signal de la caméra : chaque sommet correspond à un battement du cœur."></canvas>
+          <progress id="prog" max="30" value="0" aria-label="Progression de la mesure, en secondes"></progress>
+          <p id="etat" role="status">Touchez « Démarrer la mesure », autorisez la caméra, puis posez le doigt.</p>
+          <p id="qualite"></p>
+          <div class="actions">
+            <button id="go" type="button">Démarrer la mesure</button>
+            <button id="stop" type="button" hidden>Arrêter</button>
+          </div>
+        </section>
+        <details>
+          <summary>Pour une mesure fiable</summary>
+          <ul>
+            <li>Asseyez-vous, appuyez le coude sur une table et ne parlez pas pendant la mesure.</li>
+            <li>Couvrez entièrement l'objectif et le flash avec le bout du doigt, en appuyant très légèrement : trop de pression coupe la circulation et le signal disparaît.</li>
+            <li>Sur Android, la page allume le flash toute seule. Sur iPhone, Safari ne le permet pas : placez le doigt devant une lampe ou une fenêtre lumineuse.</li>
+            <li>Des mains froides donnent un signal faible : réchauffez-les avant de commencer.</li>
+          </ul>
+        </details>
+        <p class="note">Cette mesure est un repère de bien-être, pas un appareil médical : elle ne détecte pas les troubles du rythme et ne sert pas à poser un diagnostic. En cas de malaise, de douleur dans la poitrine ou de palpitations, appelez le 15 ou le 112. Aucune image n'est enregistrée ni envoyée : la caméra sert seulement à mesurer la couleur du doigt, sur votre appareil.</p>
+        <video id="v" playsinline muted></video>
+      </main>
+      <script>
+      (function () {
+        "use strict";
+        var FS = 30, DUREE = 30, MIN_ANALYSE = 8;
+        function $(id) { return document.getElementById(id); }
+        var video = $("v"), cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+        cv.width = 32; cv.height = 24;
+        var onde = $("onde"), og = onde.getContext("2d");
+        var flux = null, actif = false, buf = [], estims = [], debut = null, dernier = 0, minuteur = null, planif = null, derCourbe = 0, torche = false, sature = false;
+
+        function dit(t) { $("etat").textContent = t; }
+        function mediane(a) { var s = a.slice().sort(function (x, y) { return x - y; }), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
+
+        // ---- traitement du signal -------------------------------------------------
+        function reechantillonner(t0, n) {
+          var x = new Array(n), j = 0, i, t, a, b, u;
+          for (i = 0; i < n; i++) {
+            t = t0 + i / FS;
+            while (j < buf.length - 2 && buf[j + 1].t < t) j++;
+            a = buf[j]; b = buf[j + 1];
+            u = b.t === a.t ? 0 : (t - a.t) / (b.t - a.t);
+            x[i] = a.v + (b.v - a.v) * Math.max(0, Math.min(1, u));
+          }
+          return x;
+        }
+        function moyenneMobile(x, k) {
+          var n = x.length, p = [0], y = new Array(n), h = k >> 1, i, a, b;
+          for (i = 0; i < n; i++) p.push(p[i] + x[i]);
+          for (i = 0; i < n; i++) { a = Math.max(0, i - h); b = Math.min(n, i + h + 1); y[i] = (p[b] - p[a]) / (b - a); }
+          return y;
+        }
+        function filtrer(x) {
+          var m = moyenneMobile(x, 31), y = x.map(function (v, i) { return v - m[i]; });
+          return moyenneMobile(y, 3);
+        }
+        function ecartType(y) { var m = 0, s = 0, i; for (i = 0; i < y.length; i++) m += y[i]; m /= y.length; for (i = 0; i < y.length; i++) s += (y[i] - m) * (y[i] - m); return Math.sqrt(s / y.length); }
+        function spectre(y) {
+          var n = y.length, w = new Array(n), m = 0, i, f, k, re, im, ang, p, pics = [];
+          for (i = 0; i < n; i++) m += y[i]; m /= n;
+          for (i = 0; i < n; i++) w[i] = (y[i] - m) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1)));
+          for (f = 0.7; f <= 3.0001; f += 0.01) {
+            re = 0; im = 0;
+            for (k = 0; k < n; k++) { ang = 2 * Math.PI * f * k / FS; re += w[k] * Math.cos(ang); im -= w[k] * Math.sin(ang); }
+            pics.push({ f: f, p: re * re + im * im });
+          }
+          return pics;
+        }
+        function pointsHauts(y) {
+          var K = 5, sd = ecartType(y), idx = [], i, k, ok, iv = [];
+          for (i = K; i < y.length - K; i++) {
+            ok = y[i] > 0.2 * sd;
+            for (k = 1; ok && k <= K; k++) if (!(y[i] >= y[i - k] && y[i] > y[i + k])) ok = false;
+            if (ok) idx.push(i);
+          }
+          for (i = 1; i < idx.length; i++) { var d = (idx[i] - idx[i - 1]) / FS; if (d >= 0.33 && d <= 1.5) iv.push(d); }
+          return iv.length >= 4 ? 60 / mediane(iv) : null;
+        }
+        function analyser() {
+          var fin = buf[buf.length - 1].t, t0 = Math.max(buf[0].t, fin - 20), n = Math.floor((fin - t0) * FS);
+          if (buf.length < 3 || n < FS * MIN_ANALYSE) return null;
+          var y = filtrer(reechantillonner(t0, n)), sp = spectre(y), i, best = 0, tot = 0, pk;
+          for (i = 0; i < sp.length; i++) { tot += sp[i].p; if (sp[i].p > sp[best].p) best = i; }
+          if (tot <= 0) return null;
+          var f0 = sp[best].f, pf = sp[best].p, near = 0;
+          // harmonique : si la moitié de la fréquence est presque aussi forte, c'est elle le battement
+          var demi = Math.round((f0 / 2 - 0.7) * 100);
+          if (f0 / 2 >= 0.7 && demi >= 0 && sp[demi].p > 0.5 * pf) { best = demi; f0 = sp[best].f; pf = sp[best].p; }
+          for (i = 0; i < sp.length; i++) if (Math.abs(sp[i].f - f0) <= 0.12) near += sp[i].p;
+          var q = near / tot, b1 = 60 * f0, b2 = pointsHauts(y);
+          return { bpm: b1, q: q, ok: q >= 0.25 && b2 !== null && Math.abs(b1 - b2) <= 8 };
+        }
+
+        // ---- affichage -------------------------------------------------------------
+        function courbe(t) {
+          if (t - derCourbe < 0.1 || buf.length < 10) return;
+          derCourbe = t;
+          var fin = buf[buf.length - 1].t, t0 = Math.max(buf[0].t, fin - 6), n = Math.floor((fin - t0) * FS);
+          og.clearRect(0, 0, onde.width, onde.height);
+          if (n < 20) return;
+          var y = filtrer(reechantillonner(t0, n)), sd = ecartType(y) || 1, i, x, v;
+          og.lineWidth = 3; og.lineJoin = "round"; og.strokeStyle = getComputedStyle(document.body).getPropertyValue("--accent").trim() || "#b3261e";
+          og.beginPath();
+          for (i = 0; i < n; i++) {
+            x = i / (6 * FS) * onde.width; v = onde.height / 2 - Math.max(-2.5, Math.min(2.5, y[i] / sd)) * onde.height / 6;
+            if (i === 0) og.moveTo(x, v); else og.lineTo(x, v);
+          }
+          og.stroke();
+        }
+        function qualiteTexte(q) { return q >= 0.4 ? "bon" : q >= 0.25 ? "moyen" : "faible"; }
+        function raz() { buf = []; estims = []; debut = null; $("prog").value = 0; $("bpm").textContent = "--"; $("qualite").textContent = ""; og.clearRect(0, 0, onde.width, onde.height); }
+
+        // ---- acquisition -----------------------------------------------------------
+        function traiter(t, r, g, b) {
+          var doigt = r > 70 && r > 1.5 * g && r > 1.5 * b;
+          if (!doigt) {
+            if (debut !== null && t - dernier > 1.5) { raz(); dit("Le doigt a bougé : posez-le à nouveau sur l'objectif et le flash. La mesure repart de zéro."); }
+            else if (debut === null) dit(torche ? "Posez le bout du doigt sur l'objectif et sur le flash." : "Posez le bout du doigt sur l'objectif, devant une lumière vive.");
+            return;
+          }
+          dernier = t; sature = r > 250 && g > 200;
+          if (debut === null) { debut = t; dit("Doigt détecté : restez immobile, respirez normalement."); }
+          buf.push({ t: t, v: r });
+          while (buf.length && t - buf[0].t > 25) buf.shift();
+          courbe(t);
+        }
+        function image() {
+          if (!actif) return;
+          if (video.readyState >= 2) {
+            cx.drawImage(video, 0, 0, cv.width, cv.height);
+            var d = cx.getImageData(8, 6, 16, 12).data, n = d.length / 4, r = 0, g = 0, b = 0, i;
+            for (i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+            traiter(performance.now() / 1000, r / n, g / n, b / n);
+          }
+          planifier();
+        }
+        function planifier() { planif = video.requestVideoFrameCallback ? video.requestVideoFrameCallback(image) : requestAnimationFrame(image); }
+
+        function cycle() {
+          if (debut === null) return;
+          var t = performance.now() / 1000, ecoule = t - debut, res, rec;
+          $("prog").value = Math.min(ecoule, DUREE);
+          if (sature) { $("qualite").textContent = "Image saturée : appuyez un peu moins fort ou décalez légèrement le doigt."; }
+          if (ecoule >= MIN_ANALYSE && buf.length > 10) {
+            res = analyser();
+            if (res) {
+              if (res.ok) { estims.push({ t: t, b: res.bpm }); rec = estims.slice(-5).map(function (e) { return e.b; }); $("bpm").textContent = String(Math.round(mediane(rec))); }
+              if (!sature) $("qualite").textContent = "Qualité du signal : " + qualiteTexte(res.q) + (res.ok ? "" : ". Restez immobile, le doigt bien posé.");
+            }
+          } else if (!sature) { $("qualite").textContent = "Analyse en cours…"; }
+          if (ecoule >= DUREE) terminer();
+        }
+
+        function arreter() {
+          actif = false;
+          if (minuteur) { clearInterval(minuteur); minuteur = null; }
+          if (planif !== null && video.cancelVideoFrameCallback) { try { video.cancelVideoFrameCallback(planif); } catch (e) { /* rien */ } }
+          if (flux) { flux.getTracks().forEach(function (p) { p.stop(); }); flux = null; }
+          video.srcObject = null;
+          $("go").disabled = false; $("go").hidden = false; $("stop").hidden = true;
+        }
+        function terminer() {
+          var t = performance.now() / 1000, utiles = estims.filter(function (e) { return t - e.t <= 15; }).map(function (e) { return e.b; });
+          arreter();
+          if (utiles.length < 8) { dit("Le signal était trop faible ou instable : je ne peux pas donner de valeur. Réchauffez le doigt, appuyez très légèrement et recommencez."); $("bpm").textContent = "--"; $("go").textContent = "Recommencer"; return; }
+          var b = Math.round(mediane(utiles)), txt = "Mesure terminée : " + b + " battements par minute. Au repos, un adulte est en général entre 60 et 100 (souvent moins chez les sportifs entraînés).";
+          if (b < 50 || b > 110) txt += " Cette valeur est en dehors des repères habituels au repos : refaites la mesure après quelques minutes de calme ; si elle persiste ou s'accompagne d'un malaise, parlez-en à un médecin.";
+          $("bpm").textContent = String(b); dit(txt); $("qualite").textContent = ""; $("go").textContent = "Recommencer";
+        }
+
+        function allumer(piste) {
+          try {
+            var c = piste.getCapabilities ? piste.getCapabilities() : null;
+            if (c && c.torch) return piste.applyConstraints({ advanced: [{ torch: true }] }).then(function () { return true; }, function () { return false; });
+          } catch (e) { /* pas de flash pilotable */ }
+          return Promise.resolve(false);
+        }
+        function demarrer() {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { dit("La caméra n'est pas disponible dans cette page. Ouvrez-la dans un navigateur récent, en https."); return; }
+          $("go").disabled = true; raz(); dit("Autorisation de la caméra…");
+          navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 30 } }, audio: false })
+            .then(function (s) { flux = s; video.srcObject = s; return video.play(); })
+            .then(function () { return allumer(flux.getVideoTracks()[0]); })
+            .then(function (t) {
+              torche = t; actif = true; sature = false; dernier = 0;
+              $("go").hidden = true; $("stop").hidden = false;
+              dit(t ? "Flash allumé. Posez le bout du doigt sur l'objectif et sur le flash." : "Posez le bout du doigt sur l'objectif, devant une lumière vive (le flash ne peut pas être allumé par cette page).");
+              minuteur = setInterval(cycle, 1000); planifier();
+            })
+            .catch(function (e) {
+              arreter();
+              var nom = e && e.name;
+              dit(nom === "NotAllowedError" ? "L'accès à la caméra est refusé. Autorisez-le dans les réglages du navigateur, puis recommencez." : nom === "NotFoundError" ? "Aucune caméra n'a été trouvée sur cet appareil." : "La caméra ne peut pas démarrer (" + (nom || "erreur") + ").");
+            });
+        }
+        $("go").addEventListener("click", demarrer);
+        $("stop").addEventListener("click", function () { arreter(); raz(); dit("Mesure arrêtée."); $("go").textContent = "Démarrer la mesure"; });
+        window.addEventListener("pagehide", arreter);
+      })();
+      </script>
+      </body>
+      </html>
+
+  - id: page
+    type: python
+    description: "Ouverture de la page"
+    code: |
+      import os, pathlib, secrets, shutil, webbrowser
+
+      page = "output/{{run_id}}/pouls.html"
+      base = (os.environ.get("FLOWPORTAL_PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+      if base.startswith("https://"):
+          page_id = secrets.token_urlsafe(16)
+          dossier = pathlib.Path("tmp/public/pages")
+          dossier.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(page, dossier / (page_id + ".html"))
+          print("FLOWPORTAL_OPEN=" + base + "/api/public/page/" + page_id)
+      else:
+          print("FLOWPORTAL_OPEN=" + page)
+          if not webbrowser.open_new_tab(pathlib.Path(page).resolve().as_uri()):
+              print("Mesure du pouls : " + page)
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Page de mesure du pouls ouverte"

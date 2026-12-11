@@ -1,0 +1,267 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Distance depuis ma position"
+category: Transports
+description: >-
+  Indiquez une ville ou un lieu : la carte affiche la distance à vol d'oiseau, à pied et en voiture (avec la durée)
+  depuis votre position actuelle. Une seule saisie : la destination. Le calcul se fait sur votre appareil : votre
+  position n'est jamais envoyée au serveur, les trajets à pied et en voiture sont donc des estimations (route comptée
+  plus longue que la ligne droite). Lieux trouvés par la Géoplateforme de l'IGN (sans clé,
+  sans serveur MCP). Avec FLOWPORTAL_PUBLIC_BASE_URL (https) la page est servie à une adresse aléatoire
+  (/api/public/page/<id>, expire après 15 minutes) : utilisable sur la page publique.
+
+steps:
+
+  - id: arrivee
+    type: user_input
+    description: "Destination"
+    prompt: "Ville ou lieu de destination ? (ex : Lyon, Tour Eiffel, Mont-Saint-Michel)"
+    default: "Lyon"
+    required: true
+    save_as: output/{{run_id}}/arrivee.txt
+
+  - id: modele
+    type: file_write
+    description: "Écriture du modèle de la page"
+    path: 'output/{{run_id}}/modele.html'
+    content: |
+      <!DOCTYPE html>
+      <html lang="fr">
+      <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Distance depuis ma position</title>
+      <style>
+        :root { color-scheme: light dark; --bg:#eef3ee; --carte:#fff; --texte:#14301f; --doux:#46594d; --bord:#b7c8bc; --accent:#1f6b3a; --accent-texte:#fff; --pastille:#e1eee5; --danger:#b3261e; --focus:#0b57d0; }
+        @media (prefers-color-scheme: dark) { :root { --bg:#111a14; --carte:#18241c; --texte:#eaf3ec; --doux:#b3c4b8; --bord:#43594a; --accent:#6fd596; --accent-texte:#0b1f12; --pastille:#22362a; --danger:#ffb4ab; --focus:#8ab4ff; } }
+        * { box-sizing:border-box; }
+        body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px 16px; background:var(--bg); color:var(--texte); font:1.0625rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+        main { width:100%; max-width:34rem; background:var(--carte); border:1px solid var(--bord); border-radius:16px; padding:28px 24px; box-shadow:0 2px 12px rgba(0,0,0,.08); }
+        h1 { margin:0 0 4px; font-size:1.5rem; line-height:1.25; overflow-wrap:anywhere; }
+        .lieu { margin:0 0 20px; color:var(--doux); font-size:.95rem; overflow-wrap:anywhere; }
+        .resultat { display:flex; align-items:center; gap:20px; padding:18px; margin:0 0 16px; background:var(--pastille); border-radius:12px; min-height:7.5rem; }
+        .resultat svg { width:5rem; height:5rem; flex:none; }
+        .rose { fill:none; stroke:var(--bord); stroke-width:2; }
+        .nord { fill:var(--doux); font:700 11px system-ui,sans-serif; }
+        .fleche { fill:var(--accent); }
+        .chiffre { font-size:2.4rem; font-weight:800; line-height:1.1; font-variant-numeric:tabular-nums; }
+        .detail { margin:4px 0 0; color:var(--doux); font-size:.95rem; }
+        .attente { color:var(--doux); }
+        .spin { display:inline-block; width:1.9rem; height:1.9rem; border:4px solid var(--bord); border-top-color:var(--accent); border-radius:50%; animation:tourne .8s linear infinite; vertical-align:middle; }
+        @keyframes tourne { to { transform:rotate(360deg); } }
+        @media (prefers-reduced-motion: reduce) { .spin { animation:none; border-top-color:var(--accent); border-right-color:var(--accent); } }
+        table.modes { width:100%; border-collapse:collapse; margin:0 0 8px; }
+        .modes th, .modes td { padding:9px 10px; text-align:left; border-top:1px solid var(--bord); font-variant-numeric:tabular-nums; }
+        .modes thead th { border-top:0; color:var(--doux); font-size:.9rem; font-weight:600; }
+        .modes tbody th { font-weight:700; }
+        .vh { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+        #source { margin:0 0 16px; }
+        .btn { font:inherit; font-weight:700; color:var(--accent-texte); background:var(--accent); border:2px solid var(--accent); border-radius:10px; padding:11px 22px; cursor:pointer; }
+        .btn:hover { filter:brightness(1.08); }
+        .btn[disabled] { opacity:.6; cursor:progress; }
+        #erreur { margin:12px 0 0; color:var(--danger); font-weight:600; min-height:1.5em; }
+        .vie-privee { margin:18px 0 0; padding-top:14px; border-top:1px solid var(--bord); color:var(--doux); font-size:.9rem; }
+        :focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+        @media (forced-colors: active) { .btn { border-color:ButtonText; } .fleche { fill:CanvasText; } .spin { border-color:GrayText; border-top-color:Highlight; } }
+      </style>
+      </head>
+      <body>
+      <main>
+        <h1 id="titre"></h1>
+        <p class="lieu" id="lieu"></p>
+
+        <div class="resultat" id="resultat" aria-live="polite" aria-atomic="true">
+          <svg viewBox="0 0 100 100" aria-hidden="true" focusable="false" id="boussole" hidden>
+            <circle class="rose" cx="50" cy="50" r="46"/>
+            <text class="nord" x="50" y="15" text-anchor="middle">N</text>
+            <g id="aiguille"><polygon class="fleche" points="50,20 62,60 50,52 38,60"/></g>
+          </svg>
+          <div>
+            <div class="chiffre" id="chiffre"></div>
+            <p class="detail" id="detail"></p>
+            <p class="detail" id="precision"></p>
+          </div>
+        </div>
+
+        <table class="modes" id="modes" hidden>
+          <caption class="vh">Distance et durée selon le mode de déplacement</caption>
+          <thead><tr><th scope="col">Mode</th><th scope="col">Distance</th><th scope="col">Durée</th></tr></thead>
+          <tbody id="modes-corps"></tbody>
+        </table>
+        <p class="detail" id="source"></p>
+
+        <button class="btn" id="go" type="button">Utiliser ma position</button>
+        <p id="erreur" role="alert"></p>
+
+        <p class="vie-privee" id="vie-privee"></p>
+      </main>
+
+      <script type="application/json" id="data">__DONNEES__</script>
+      <script>
+      (function () {
+        "use strict";
+        var D = JSON.parse(document.getElementById("data").textContent);
+        var el = function (id) { return document.getElementById(id); };
+        var dest = D.arrivee;
+        var ROSE = ["nord", "nord-nord-est", "nord-est", "est-nord-est", "est", "est-sud-est", "sud-est", "sud-sud-est", "sud", "sud-sud-ouest", "sud-ouest", "ouest-sud-ouest", "ouest", "ouest-nord-ouest", "nord-ouest", "nord-nord-ouest"];
+        var rad = function (d) { return d * Math.PI / 180; };
+
+        function distanceKm(a, b) {                       // haversine, rayon moyen de la Terre
+          var x = Math.pow(Math.sin(rad(b.lat - a.lat) / 2), 2) + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.pow(Math.sin(rad(b.lon - a.lon) / 2), 2);
+          return 6371.0088 * 2 * Math.asin(Math.sqrt(x));
+        }
+        function cap(a, b) {                              // azimut initial, 0° = nord, sens horaire
+          var p1 = rad(a.lat), p2 = rad(b.lat), dl = rad(b.lon - a.lon);
+          var y = Math.sin(dl) * Math.cos(p2), x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+          return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+        }
+        function format(km) {
+          if (km < 1) return (Math.round(km * 100) * 10).toLocaleString("fr-FR") + " m";
+          return km.toLocaleString("fr-FR", { maximumFractionDigits: km >= 100 ? 0 : 1, minimumFractionDigits: 0 }) + " km";
+        }
+
+        function detour(km) { return km < 20 ? 1.4 : km < 200 ? 1.3 : 1.2; }          // la route est plus longue que la ligne droite
+        function vitesseVoiture(routeKm) { return routeKm < 5 ? 25 : routeKm < 30 ? 45 : routeKm < 150 ? 70 : 95; }
+        function duree(min) {
+          min = Math.round(min);
+          if (min < 1) return "moins d'une minute";
+          if (min < 60) return min + " min";
+          var h = Math.floor(min / 60), m = min % 60;
+          if (h < 24) return h + " h " + ("0" + m).slice(-2);
+          return Math.floor(h / 24) + " j " + (h % 24) + " h";
+        }
+        function ligne(corps, nom, distance, dureeTexte) {
+          var tr = document.createElement("tr"), th = document.createElement("th"), d = document.createElement("td"), t = document.createElement("td");
+          th.scope = "row"; th.textContent = nom; d.textContent = distance;
+          if (dureeTexte) t.textContent = dureeTexte; else { t.textContent = "—"; var s = document.createElement("span"); s.className = "vh"; s.textContent = " sans objet"; t.appendChild(s); }
+          tr.appendChild(th); tr.appendChild(d); tr.appendChild(t); corps.appendChild(tr);
+        }
+        function modes(km) {
+          var corps = el("modes-corps"), route = km * detour(km), aPied = route <= 100;
+          corps.textContent = "";
+          ligne(corps, "Vol d'oiseau", format(km), "");
+          if (aPied) ligne(corps, "À pied", "environ " + format(route), "environ " + duree(route / 5 * 60));
+          else ligne(corps, "À pied", "Non pertinent", "");
+          ligne(corps, "En voiture", "environ " + format(route), "environ " + duree(route / vitesseVoiture(route) * 60));
+          el("source").textContent = "Estimations indicatives : la route est comptée " + Math.round((detour(km) - 1) * 100) + " % plus longue que la ligne droite" + (aPied ? ", à 5 km/h à pied" : "") + " et à une vitesse moyenne adaptée à la distance en voiture.";
+          el("modes").hidden = false;
+        }
+
+        el("titre").textContent = "Distance jusqu'à " + dest.court;
+        document.title = "Distance jusqu'à " + dest.court;
+        el("lieu").textContent = "Lieu trouvé : " + dest.label;
+
+        function afficher(origine, precisionM) {
+          var km = distanceKm(origine, dest), brg = cap(origine, dest);
+          el("erreur").textContent = "";
+          if (km < 0.05) {
+            el("boussole").hidden = true; el("chiffre").textContent = "Vous y êtes"; el("detail").textContent = "Moins de 50 m séparent les deux points.";
+            el("modes").hidden = true; el("source").textContent = "";
+          } else {
+            el("boussole").hidden = false; el("aiguille").setAttribute("transform", "rotate(" + brg.toFixed(1) + " 50 50)");
+            el("chiffre").textContent = format(km);
+            el("detail").textContent = "à vol d'oiseau, cap " + ROSE[Math.round(brg / 22.5) % 16] + " (" + Math.round(brg) + "°)";
+            modes(km);
+          }
+          el("precision").textContent = precisionM ? "Précision de la position : environ " + Math.round(precisionM) + " m." : "";
+        }
+
+        var MESSAGES = {
+          1: "L'accès à votre position a été refusé. Autorisez-le dans les réglages du navigateur pour ce site, puis réessayez.",
+          2: "Votre position n'a pas pu être déterminée. Vérifiez que la localisation est activée sur votre appareil, puis réessayez.",
+          3: "La position met trop de temps à arriver. Réessayez dans un instant."
+        };
+        el("vie-privee").textContent = "Votre position reste sur cet appareil : elle sert uniquement à ce calcul et n'est envoyée nulle part.";
+
+        // Le calcul démarre dès l'ouverture : la personne vient de lancer la carte, le navigateur lui demande seulement son accord.
+        function localiser() {
+          var b = el("go");
+          el("erreur").textContent = "";
+          if (!navigator.geolocation) { b.hidden = true; el("chiffre").textContent = "—"; el("detail").textContent = ""; el("erreur").textContent = "Ce navigateur ne permet pas de connaître votre position."; return; }
+          b.disabled = true;
+          el("chiffre").className = "chiffre attente"; el("chiffre").textContent = "";
+          var roue = document.createElement("span"); roue.className = "spin"; roue.setAttribute("aria-hidden", "true"); el("chiffre").appendChild(roue);
+          b.textContent = "Recherche en cours…";
+          el("detail").textContent = "Recherche de votre position en cours. Autorisez la localisation si le navigateur vous le demande.";
+          navigator.geolocation.getCurrentPosition(function (p) {
+            b.disabled = false; b.textContent = "Actualiser ma position";
+            el("chiffre").className = "chiffre";
+            afficher({ lat: p.coords.latitude, lon: p.coords.longitude }, p.coords.accuracy);
+          }, function (e) {
+            b.disabled = false; b.textContent = "Réessayer";
+            el("chiffre").className = "chiffre attente"; el("chiffre").textContent = "—";
+            el("detail").textContent = "Position indisponible.";
+            el("erreur").textContent = MESSAGES[e.code] || MESSAGES[2];
+          }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 });
+        }
+        el("go").textContent = "Actualiser ma position";
+        el("go").addEventListener("click", localiser);
+        localiser();
+      })();
+      </script>
+      </body>
+      </html>
+
+  - id: page
+    type: python
+    description: "Localisation du lieu et ouverture de la page"
+    code: |
+      import json, os, pathlib, secrets, shutil, urllib.parse, urllib.request, webbrowser
+
+      def sortie(titre, lignes, note=""):
+          print("FLOWPORTAL_RESULT=" + json.dumps({"title": titre, "rows": lignes, "note": note}, ensure_ascii=False))
+
+      def get(url):
+          requete = urllib.request.Request(url, headers={"User-Agent": "FlowPortal/1.0 (+https://github.com/artydev/flow)"})
+          with urllib.request.urlopen(requete, timeout=15) as r:
+              return json.load(r)
+
+      def localiser(texte):
+          """Géocodage Géoplateforme de l'IGN (sans clé) : adresses d'abord, puis lieux nommés (monuments, sites…)."""
+          for index in ("address", "poi"):
+              geo = get("https://data.geopf.fr/geocodage/search?" + urllib.parse.urlencode({"q": texte, "limit": 1, "index": index}))
+              trouve = (geo.get("features") or [None])[0]
+              if trouve:
+                  lon, lat = float(trouve["geometry"]["coordinates"][0]), float(trouve["geometry"]["coordinates"][1])
+                  if -90 <= lat <= 90 and -180 <= lon <= 180:
+                      libelle = (trouve.get("properties") or {}).get("label") or texte
+                      return {"lat": lat, "lon": lon, "label": libelle[:160], "court": texte[:60]}
+          return None
+
+      arrivee_txt = pathlib.Path("output/{{run_id}}/arrivee.txt").read_text(encoding="utf-8").strip()
+      if len(arrivee_txt) < 2:
+          sortie("Saisie incomplète", [], "Indiquez une ville ou un lieu de destination.")
+          raise SystemExit(0)
+
+      try:
+          arrivee = localiser(arrivee_txt)
+      except Exception as erreur:
+          code = getattr(erreur, "code", None)
+          sortie("Service momentanément indisponible", [], "Le service de localisation des adresses ne répond pas ({}). Réessayez dans un instant.".format("HTTP {}".format(code) if code else type(erreur).__name__))
+          raise SystemExit(0)
+      if arrivee is None:
+          sortie("Lieu introuvable", [], "« {} » est introuvable : vérifiez l'orthographe ou précisez la commune.".format(arrivee_txt[:60]))
+          raise SystemExit(0)
+
+      charge = {"arrivee": arrivee}
+      texte_json = json.dumps(charge, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+      modele = pathlib.Path("output/{{run_id}}/modele.html").read_text(encoding="utf-8")
+      page = "output/{{run_id}}/distance.html"
+      pathlib.Path(page).write_text(modele.replace("__DONNEES__", texte_json), encoding="utf-8")
+
+      base = (os.environ.get("FLOWPORTAL_PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+      if base.startswith("https://"):
+          page_id = secrets.token_urlsafe(16)
+          dossier = pathlib.Path("tmp/public/pages")
+          dossier.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(page, dossier / (page_id + ".html"))
+          print("FLOWPORTAL_OPEN=" + base + "/api/public/page/" + page_id)
+      else:
+          print("FLOWPORTAL_OPEN=" + page)
+          if not webbrowser.open_new_tab(pathlib.Path(page).resolve().as_uri()):
+              print("Distance : " + page)
+      print("Destination : " + arrivee["label"])
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Carte ouverte pour : {{arrivee.output}}"

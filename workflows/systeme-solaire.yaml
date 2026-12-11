@@ -1,0 +1,189 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Le système solaire"
+category: Outils du quotidien
+description: >-
+  Le système solaire vu du dessus, avec les huit planètes à leur position réelle. Un curseur déplace la date (dix ans avant
+  et après aujourd'hui) et un bouton « Lecture » fait tourner les planètes ; chaque planète peut être mise en avant. Un
+  tableau donne, pour la date choisie, la distance de chaque planète au Soleil (en unités astronomiques), à la Terre (en
+  millions de km) et le temps que met la lumière pour la parcourir. Les distances sont affichées en racine carrée sur la carte
+  pour que Neptune tienne à l'écran. Un bouton « Vision de nuit » passe la page en tons chauds (rouge, orange, ambre) pour ne pas éblouir en observation (choix mémorisé). Modèle simplifié, précis à une fraction de degré. Tout est calculé dans la page, sans
+  réseau ni correctif serveur : la page publique fonctionne.
+
+steps:
+
+  - id: modele
+    type: file_write
+    description: "Écriture de la page"
+    path: output/{{run_id}}/systeme.html
+    content: |
+      <!DOCTYPE html>
+      <html lang="fr">
+      <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Le système solaire</title>
+      <style>
+        :root { color-scheme: light dark; --fond:#f6f5f1; --carte:#fff; --txt:#1d1c1a; --doux:#5d5a53; --bord:#d9d6cc; --bord2:#b9b5a8; --acc:#185fa5; --acc-bg:#e6f1fb; --acc-txt:#0c447c; --focus:#185fa5; }
+        @media (prefers-color-scheme: dark) { :root { --fond:#0f1117; --carte:#171a23; --txt:#eceae4; --doux:#a9a69d; --bord:#2e323f; --bord2:#4a4f60; --acc:#85b7eb; --acc-bg:#0c447c; --acc-txt:#e6f1fb; --focus:#85b7eb; } }
+        body.rouge { --fond:#0d0403; --carte:#190807; --txt:#ffb48a; --doux:#d98068; --bord:#4d1d17; --bord2:#7a3426; --acc:#ffa24a; --acc-bg:#4d1a10; --acc-txt:#ffd1a0; --focus:#ffc07a; }
+        body.rouge h1 { color:#ffc890; } body.rouge #date { color:#ffa77a; }
+        button[aria-pressed=true].nuit { background:var(--acc); color:var(--fond); }
+        .haut { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; }
+        * { box-sizing:border-box; }
+        body { margin:0; background:var(--fond); color:var(--txt); font:1.0625rem/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; padding:18px 14px 40px; }
+        main { max-width:44rem; margin:0 auto; }
+        h1 { font-size:1.7rem; line-height:1.2; margin:0 0 4px; } .sous { color:var(--doux); margin:0 0 14px; }
+        .carte { background:var(--carte); border:1px solid var(--bord); border-radius:14px; padding:14px; margin:0 0 14px; }
+        svg { display:block; width:100%; height:auto; }
+        .cmd { display:flex; align-items:center; gap:12px; margin:8px 0 12px; flex-wrap:wrap; }
+        .cmd input[type=range] { flex:1; min-width:10rem; height:44px; accent-color:var(--acc); }
+        button { font:inherit; font-weight:600; border-radius:12px; padding:8px 16px; cursor:pointer; border:2px solid var(--acc); background:transparent; color:var(--acc); min-height:44px; }
+        #chips button { padding:4px 12px; min-height:40px; font-size:.95rem; } #chips { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 10px; }
+        #date { font-size:1.2rem; font-weight:700; margin:0 0 8px; } #lect { color:var(--doux); margin:0; min-height:1.6em; font-size:.95rem; }
+        table { width:100%; border-collapse:collapse; font-size:.95rem; font-variant-numeric:tabular-nums; }
+        th, td { text-align:right; padding:7px 6px; border-bottom:1px solid var(--bord); } th:first-child, td.n { text-align:left; } th { font-size:.85rem; color:var(--doux); font-weight:600; }
+        tr.sel td { background:var(--acc-bg); color:var(--acc-txt); font-weight:600; }
+        .note { color:var(--doux); font-size:.9rem; margin:10px 0 0; }
+        :focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+      </style>
+      </head>
+      <body>
+      <main>
+        <div class="haut">
+          <div><h1>Le système solaire</h1>
+          <p class="sous">Les huit planètes vues du dessus, à leur position réelle à la date choisie.</p></div>
+          <button type="button" id="nuit" class="nuit" aria-pressed="false">Vision de nuit</button>
+        </div>
+        <section class="carte" aria-label="Carte">
+          <svg id="sys" viewBox="0 0 680 540" role="img" aria-label="Système solaire vu du dessus"></svg>
+          <div class="cmd">
+            <button id="lec" type="button" style="min-width:6rem">Lecture</button>
+            <input type="range" id="jour" min="-3650" max="3650" step="1" value="0" aria-label="Date">
+            <button id="auj" type="button">Aujourd'hui</button>
+          </div>
+          <p id="date"></p>
+          <div id="chips" role="group" aria-label="Planète à mettre en avant"></div>
+          <p id="lect" role="status"></p>
+        </section>
+        <section class="carte" aria-label="Distances">
+          <table>
+            <thead><tr><th scope="col">Planète</th><th scope="col">Soleil (UA)</th><th scope="col">Terre (millions km)</th><th scope="col">Lumière (min)</th></tr></thead>
+            <tbody id="tab"></tbody>
+          </table>
+          <p class="note">Une unité astronomique (UA) est la distance Terre-Soleil, environ 150 millions de km. Sur la carte, la distance au Soleil est en racine carrée : les planètes lointaines sont rapprochées pour tenir à l'écran, donc les écarts ne sont pas proportionnels. Les positions viennent d'un modèle simplifié (éléments orbitaux, sans les petites perturbations entre Jupiter et Saturne), précis à une fraction de degré. La vision de nuit passe l'écran en rouge, pour garder les yeux adaptés à l'obscurité quand vous observez dehors. Tout est calculé sur votre appareil, sans réseau.</p>
+        </section>
+      </main>
+      <script>
+
+      (function () {
+        "use strict";
+        var RAD = Math.PI / 180, CX = 340, CY = 270, K = 46, NS = "http://www.w3.org/2000/svg";
+        var P = [
+          ["Mercure", "#888780", [48.3313, 3.24587e-5], [7.0047, 5e-8], [29.1241, 1.01444e-5], [0.387098, 0], [0.205635, 5.59e-10], [168.6562, 4.0923344368], 3],
+          ["Vénus", "#EF9F27", [76.6799, 2.4659e-5], [3.3946, 2.75e-8], [54.891, 1.38374e-5], [0.72333, 0], [0.006773, -1.302e-9], [48.0052, 1.6021302244], 4.5],
+          ["Mars", "#D85A30", [49.5574, 2.11081e-5], [1.8497, -1.78e-8], [286.5016, 2.92961e-5], [1.523688, 0], [0.093405, 2.516e-9], [18.6021, 0.5240207766], 4],
+          ["Jupiter", "#BA7517", [100.4542, 2.76854e-5], [1.303, -1.557e-7], [273.8777, 1.64505e-5], [5.20256, 0], [0.048498, 4.469e-9], [19.895, 0.0830853001], 8],
+          ["Saturne", "#EF9F27", [113.6634, 2.3898e-5], [2.4886, -1.081e-7], [339.3939, 2.97661e-5], [9.55475, 0], [0.055546, -9.499e-9], [316.967, 0.0334442282], 7],
+          ["Uranus", "#1D9E75", [74.0005, 1.3978e-5], [0.7733, 1.9e-8], [96.6612, 3.0565e-5], [19.18171, -1.55e-8], [0.047318, 7.45e-9], [142.5905, 0.011725806], 5.5],
+          ["Neptune", "#378ADD", [131.7806, 3.0173e-5], [1.77, -2.55e-7], [272.8461, -6.027e-6], [30.05826, 3.313e-8], [0.008606, 2.15e-9], [260.2471, 0.005995147], 5.5]
+        ];
+        var TERRE = [[282.9404, 4.70935e-5], [1, 0], [0.016709, -1.151e-9], [356.047, 0.9856002585]];
+        var COUL_T = "#378ADD", NC = { Mercure: "#c9866a", "Vénus": "#ffc266", Terre: "#ff7f6b", Mars: "#ff4d3a", Jupiter: "#f09a52", Saturne: "#ffd08a", Uranus: "#e8708a", Neptune: "#b8405a" }, sel = "Jupiter", noms = ["Mercure", "Vénus", "Terre", "Mars", "Jupiter", "Saturne", "Uranus", "Neptune"], lecture = null;
+        var t0 = Math.floor(Date.now() / 86400000) * 86400000;
+        function rev(x) { x %= 360; return x < 0 ? x + 360 : x; }
+        function val(v, d) { return v[0] + v[1] * d; }
+        function kep(M, e) { var E = M + (e / RAD) * Math.sin(M * RAD) * (1 + e * Math.cos(M * RAD)), i, dl; for (i = 0; i < 12; i++) { dl = (E - (e / RAD) * Math.sin(E * RAD) - M) / (1 - e * Math.cos(E * RAD)); E -= dl; if (Math.abs(dl) < 1e-9) break; } return E; }
+        function orb(a, e, M) { var E = kep(rev(M), e), xv = a * (Math.cos(E * RAD) - e), yv = a * Math.sqrt(1 - e * e) * Math.sin(E * RAD); return { r: Math.hypot(xv, yv), v: Math.atan2(yv, xv) / RAD }; }
+        function planete(p, d, M) {
+          var N = val(p[2], d), i = val(p[3], d), w = val(p[4], d), q = orb(p[5][0], val(p[6], d), M == null ? val(p[7], d) : M), vw = (q.v + w) * RAD;
+          return [q.r * (Math.cos(N * RAD) * Math.cos(vw) - Math.sin(N * RAD) * Math.sin(vw) * Math.cos(i * RAD)), q.r * (Math.sin(N * RAD) * Math.cos(vw) + Math.cos(N * RAD) * Math.sin(vw) * Math.cos(i * RAD)), q.r * Math.sin(vw) * Math.sin(i * RAD)];
+        }
+        function terre(d, M) { var q = orb(1, val(TERRE[2], d), M == null ? val(TERRE[3], d) : M), l = (q.v + val(TERRE[0], d)) * RAD; return [-q.r * Math.cos(l), -q.r * Math.sin(l), 0]; }
+        function pos(nom, d) { return nom === "Terre" ? terre(d) : planete(P.filter(function (p) { return p[0] === nom; })[0], d); }
+        function scr(v) { var r = Math.hypot(v[0], v[1]), s = K * Math.sqrt(r) / r; return [CX + v[0] * s, CY - v[1] * s]; }
+        function sv(tag, a) { var e = document.createElementNS(NS, tag), k; for (k in a) e.setAttribute(k, a[k]); return e; }
+        function nb(x, n) { return x.toLocaleString("fr-FR", { minimumFractionDigits: n, maximumFractionDigits: n }); }
+        var svg = document.getElementById("sys"), objets = {}, d0 = 0;
+        function dNow() { return (t0 / 86400000 + 2440587.5) - 2451543.5 + (+document.getElementById("jour").value); }
+        function orbite(nom, coul) {
+          var pts = [], k, v, s;
+          for (k = 0; k <= 120; k++) { var M = k * 3; v = nom === "Terre" ? terre(d0, M) : planete(P.filter(function (p) { return p[0] === nom; })[0], d0, M); s = scr(v); pts.push(s[0].toFixed(1) + "," + s[1].toFixed(1)); }
+          svg.appendChild(sv("polyline", { points: pts.join(" "), fill: "none", stroke: "var(--bord2)", "stroke-width": "0.8" }));
+        }
+        d0 = dNow();
+        var soleil = sv("circle", { cx: CX, cy: CY, r: 10, fill: "#EF9F27" }); svg.appendChild(soleil);
+        var ts = sv("text", { x: CX, y: CY + 26, "text-anchor": "middle", "font-size": "12", fill: "var(--doux)" }); ts.textContent = "Soleil"; svg.appendChild(ts);
+        noms.forEach(function (n) { orbite(n); });
+        noms.forEach(function (n) {
+          var p = n === "Terre" ? null : P.filter(function (q) { return q[0] === n; })[0], r = n === "Terre" ? 5 : p[8], c = n === "Terre" ? COUL_T : p[1], g = sv("g", {});
+          var anneau = sv("circle", { r: r + 5, fill: "none", stroke: "var(--txt)", "stroke-width": "1", opacity: "0" }), pt = sv("circle", { r: r, fill: c });
+          var tx = sv("text", { x: r + 6, y: 4, "font-size": "12", fill: "var(--txt)" }); tx.textContent = n;
+          g.appendChild(anneau); g.appendChild(pt); g.appendChild(tx); svg.appendChild(g); objets[n] = { g: g, anneau: anneau, tx: tx, r: r, pt: pt, c: c };
+        });
+        var chips = document.getElementById("chips");
+        noms.forEach(function (n) { var b = document.createElement("button"); b.type = "button"; b.textContent = n; b.style.padding = "4px 12px"; b.addEventListener("click", function () { sel = n; maj(); }); chips.appendChild(b); });
+        function maj() {
+          var d = dNow(), dt = new Date(t0 + (+document.getElementById("jour").value) * 86400000), me = {};
+          noms.forEach(function (n) {
+            var v = pos(n, d), s = scr(v); me[n] = v; objets[n].g.setAttribute("transform", "translate(" + s[0].toFixed(1) + "," + s[1].toFixed(1) + ")");
+            objets[n].anneau.setAttribute("opacity", n === sel ? "1" : "0"); objets[n].tx.setAttribute("font-weight", n === sel ? "500" : "400");
+            if (s[0] > 520) { objets[n].tx.setAttribute("x", -objets[n].r - 6); objets[n].tx.setAttribute("text-anchor", "end"); } else { objets[n].tx.setAttribute("x", objets[n].r + 6); objets[n].tx.setAttribute("text-anchor", "start"); }
+          });
+          Array.prototype.forEach.call(chips.children, function (b) { b.setAttribute("aria-pressed", b.textContent === sel ? "true" : "false"); b.style.background = b.textContent === sel ? "var(--acc-bg)" : ""; b.style.color = b.textContent === sel ? "var(--acc-txt)" : ""; });
+          document.getElementById("date").textContent = dt.toLocaleDateString("fr-FR", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" });
+          var v = me[sel], rs = Math.hypot(v[0], v[1], v[2]), e = me.Terre, de = Math.hypot(v[0] - e[0], v[1] - e[1], v[2] - e[2]);
+          document.getElementById("lect").textContent = sel === "Terre" ? "Terre · 1,0 UA du Soleil (environ 150 millions de km)" : sel + " · " + nb(rs, 2) + " UA du Soleil · " + nb(de, 2) + " UA de la Terre (" + nb(de * 149.5979, 0) + " millions de km, lumière en " + nb(de * 8.317, 1) + " min)";
+          var tb = document.getElementById("tab"); tb.textContent = "";
+          noms.forEach(function (n) {
+            var u = me[n], tr = document.createElement("tr"), a = Math.hypot(u[0], u[1], u[2]), b = Math.hypot(u[0] - e[0], u[1] - e[1], u[2] - e[2]);
+            if (n === sel) tr.className = "sel";
+            function td(t, c) { var x = document.createElement("td"); x.textContent = t; if (c) x.className = c; tr.appendChild(x); }
+            td(n, "n"); td(nb(a, 2)); td(n === "Terre" ? "\u2014" : nb(b * 149.5979, 0)); td(n === "Terre" ? "\u2014" : nb(b * 8.317, 1));
+            tb.appendChild(tr);
+          });
+          svg.setAttribute("aria-label", "Système solaire vu du dessus le " + document.getElementById("date").textContent + ". Planète sélectionnée : " + sel + ".");
+        }
+        document.getElementById("jour").addEventListener("input", maj);
+        document.getElementById("auj").addEventListener("click", function () { document.getElementById("jour").value = "0"; maj(); });
+        document.getElementById("lec").addEventListener("click", function () {
+          var b = document.getElementById("lec"), j = document.getElementById("jour");
+          if (lecture) { clearInterval(lecture); lecture = null; b.textContent = "Lecture"; return; }
+          b.textContent = "Pause";
+          lecture = setInterval(function () { var v = +j.value + 4; if (v > +j.max) v = +j.min; j.value = String(v); maj(); }, 40);
+        });
+        function stock(k, v) { try { if (v === undefined) return window.localStorage.getItem(k); window.localStorage.setItem(k, v); } catch (e) { return null; } return null; }
+        function recolorer(on) { noms.forEach(function (n) { objets[n].pt.setAttribute("fill", on ? NC[n] : objets[n].c); }); soleil.setAttribute("fill", on ? "#ffb04a" : "#EF9F27"); }
+        function nuit(on) { document.body.classList.toggle("rouge", on); recolorer(on); document.getElementById("nuit").setAttribute("aria-pressed", on ? "true" : "false"); }
+        document.getElementById("nuit").addEventListener("click", function () { var on = !document.body.classList.contains("rouge"); nuit(on); stock("fp-sys-rouge", on ? "1" : "0"); });
+        if (stock("fp-sys-rouge") === "1") nuit(true);
+        function taille() { var w = svg.getBoundingClientRect().width || 680, f = Math.max(12, Math.min(24, 13 * 680 / w)); Array.prototype.forEach.call(svg.querySelectorAll("text"), function (t) { t.setAttribute("font-size", String(Math.round(f))); }); }
+        window.addEventListener("resize", taille); taille();
+        maj();
+      })();
+      </script>
+      </body>
+      </html>
+
+  - id: page
+    type: python
+    description: "Ouverture de la page"
+    code: |
+      import os, pathlib, secrets, shutil, webbrowser
+
+      page = "output/{{run_id}}/systeme.html"
+      base = (os.environ.get("FLOWPORTAL_PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+      if base.startswith("https://"):
+          page_id = secrets.token_urlsafe(16)
+          dossier = pathlib.Path("tmp/public/pages")
+          dossier.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(page, dossier / (page_id + ".html"))
+          print("FLOWPORTAL_OPEN=" + base + "/api/public/page/" + page_id)
+      else:
+          print("FLOWPORTAL_OPEN=" + page)
+          if not webbrowser.open_new_tab(pathlib.Path(page).resolve().as_uri()):
+              print("Système solaire : " + page)
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Système solaire ouvert"

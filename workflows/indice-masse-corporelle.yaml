@@ -1,0 +1,132 @@
+# yaml-language-server: $schema=../csflow.schema.json
+name: "Indice de masse corporelle (IMC)"
+category: Santé
+description: >-
+  Calcule l'indice de masse corporelle (poids divisé par la taille au carré) et indique la catégorie de corpulence
+  selon les seuils de l'OMS, avec la plage de poids correspondant à une corpulence normale pour la taille saisie.
+  Trois saisies : poids, taille et âge. Calcul local, sans service externe, sans clé, sans agent ; rien n'est
+  conservé. Indicatif seulement : l'IMC ne s'interprète pas de la même façon chez l'enfant et l'adolescent (courbes
+  de corpulence), la femme enceinte, la personne très musclée ou âgée, et il ne remplace pas l'avis d'un
+  professionnel de santé.
+
+steps:
+
+  - id: poids
+    type: user_input
+    description: "Poids"
+    prompt: "Quel poids en kilogrammes ? (ex : 68,5)"
+    default: "70"
+    required: true
+    save_as: output/{{run_id}}/poids.txt
+
+  - id: taille
+    type: user_input
+    description: "Taille"
+    prompt: "Quelle taille ? (en centimètres : 172, ou en mètres : 1,72)"
+    default: "170"
+    required: true
+    save_as: output/{{run_id}}/taille.txt
+
+  - id: age
+    type: user_input
+    description: "Âge"
+    prompt: "Quel âge, en années ? (les catégories ne valent que pour les adultes)"
+    default: "30"
+    required: true
+    save_as: output/{{run_id}}/age.txt
+
+  # Les saisies sont lues dans des fichiers, validées, puis converties en nombres : jamais évaluées comme du code.
+  - id: resultat
+    type: python
+    description: "Calcul de l'IMC"
+    code: |
+      import json, pathlib, re
+      from decimal import Decimal, ROUND_HALF_UP
+
+      def sortie(titre, lignes, note=""):
+          print("FLOWPORTAL_RESULT=" + json.dumps({"title": titre, "rows": lignes, "note": note}, ensure_ascii=False))
+
+      def lire(nom):
+          return pathlib.Path('output/{{run_id}}/' + nom).read_text(encoding='utf-8').strip()
+
+      def nombre(texte):
+          t = re.sub(r"\s", "", texte).replace(",", ".")
+          t = re.sub(r"(kg|cm|m|ans?)$", "", t, flags=re.I)
+          if not re.fullmatch(r"\d{1,4}(\.\d{1,3})?", t):
+              raise ValueError
+          return Decimal(t)
+
+      def fr(x, dec=1):
+          return "{:.{}f}".format(x.quantize(Decimal(1).scaleb(-dec), ROUND_HALF_UP), dec).replace(".", ",")
+
+      try:
+          poids = nombre(lire("poids.txt"))
+      except ValueError:
+          poids = None
+      if poids is None or not (Decimal("2") <= poids <= Decimal("500")):
+          sortie("Poids invalide", [], "Saisissez le poids en kilogrammes, entre 2 et 500, par exemple 68,5.")
+          raise SystemExit(0)
+
+      try:
+          t = nombre(lire("taille.txt"))
+      except ValueError:
+          t = None
+      # Une valeur inférieure à 3 est lue comme des mètres (1,72), sinon comme des centimètres (172).
+      metres = None if t is None else (t if t < 3 else t / 100)
+      if metres is None or not (Decimal("0.5") <= metres <= Decimal("2.5")):
+          sortie("Taille invalide", [], "Saisissez la taille entre 50 et 250 cm (ou 0,5 et 2,5 m), par exemple 172 ou 1,72.")
+          raise SystemExit(0)
+
+      try:
+          age = nombre(lire("age.txt"))
+      except ValueError:
+          age = None
+      if age is None or age != age.to_integral_value() or not (Decimal("0") <= age <= Decimal("120")):
+          sortie("Âge invalide", [], "Saisissez l'âge en années entières, entre 0 et 120.")
+          raise SystemExit(0)
+      age = int(age)
+
+      imc = (poids / (metres * metres)).quantize(Decimal("0.1"), ROUND_HALF_UP)
+      valeur = fr(imc) + " kg/m²"
+      taille_txt = fr(metres, 2) + " m"
+
+      if age < 18:
+          sortie("IMC : " + fr(imc),
+                 [["IMC", valeur], ["Poids / taille", fr(poids) + " kg / " + taille_txt], ["Catégorie", "Non applicable avant 18 ans"]],
+                 "Chez l'enfant et l'adolescent, l'IMC se lit sur des courbes de corpulence selon l'âge et le sexe "
+                 "(carnet de santé). Parlez-en à un médecin ou à un pédiatre.")
+          raise SystemExit(0)
+
+      seuils = [
+          (Decimal("16.5"), "Insuffisance pondérale sévère"),
+          (Decimal("18.5"), "Insuffisance pondérale (maigreur)"),
+          (Decimal("25"), "Corpulence normale"),
+          (Decimal("30"), "Surpoids"),
+          (Decimal("35"), "Obésité modérée (classe I)"),
+          (Decimal("40"), "Obésité sévère (classe II)"),
+      ]
+      categorie = "Obésité massive (classe III)"
+      for limite, nom in seuils:
+          if imc < limite:
+              categorie = nom
+              break
+
+      bas = Decimal("18.5") * metres * metres
+      haut = Decimal("24.9") * metres * metres
+      lignes = [
+          ["IMC", valeur],
+          ["Catégorie (seuils OMS)", categorie],
+          ["Poids / taille", fr(poids) + " kg / " + taille_txt],
+          ["Poids de corpulence normale pour " + taille_txt, fr(bas) + " à " + fr(haut) + " kg"],
+      ]
+      note = ("Indicatif : l'IMC ne tient pas compte de la masse musculaire, de la répartition de la graisse ni de la "
+              "grossesse. Pour une personne de 65 ans ou plus, une valeur un peu plus haute peut être normale. "
+              "Il ne remplace pas l'avis d'un médecin.")
+      if imc < Decimal("18.5") or imc >= Decimal("30"):
+          note += " Une valeur dans cette zone mérite d'en parler à un médecin ou à un autre professionnel de santé."
+      sortie("IMC : " + fr(imc), lignes, note)
+
+  - id: fin
+    type: log
+    level: success
+    message: "✓ Calcul terminé."
